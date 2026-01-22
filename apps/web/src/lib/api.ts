@@ -1,0 +1,162 @@
+// =============================================================================
+// API Client
+// =============================================================================
+
+import { createClient } from './supabase';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+type RequestMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+interface ApiOptions {
+  method?: RequestMethod;
+  body?: Record<string, unknown>;
+  headers?: Record<string, string>;
+}
+
+async function getAuthToken(): Promise<string | null> {
+  const supabase = createClient();
+  const { data: { session } } = await supabase.auth.getSession();
+  return session?.access_token ?? null;
+}
+
+export async function api<T>(
+  endpoint: string,
+  options: ApiOptions = {}
+): Promise<T> {
+  const { method = 'GET', body, headers = {} } = options;
+
+  const token = await getAuthToken();
+
+  const response = await fetch(`${API_URL}/api/v1${endpoint}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...headers,
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || 'API request failed');
+  }
+
+  return data.data as T;
+}
+
+// Typed API methods
+export const apiClient = {
+  // Auth
+  login: (email: string, password: string) =>
+    api<{ user: any; tenant: any; session: any }>('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    }),
+
+  register: (email: string, password: string, salonName: string) =>
+    api<{ user: any; tenant: any }>('/auth/register', {
+      method: 'POST',
+      body: { email, password, salonName },
+    }),
+
+  // Tenant
+  getTenant: () =>
+    api<{ tenant: any }>('/tenant'),
+
+  updateTenant: (data: Record<string, unknown>) =>
+    api<{ tenant: any }>('/tenant', { method: 'PATCH', body: data }),
+
+  updateNotifications: (data: Record<string, boolean>) =>
+    api<{ notifications: any }>('/tenant/notifications', { method: 'PATCH', body: data }),
+
+  connectFacebook: (accessToken: string, pageId: string) =>
+    api<{ connected: boolean; page_id: string }>('/tenant/facebook/connect', {
+      method: 'POST',
+      body: { access_token: accessToken, page_id: pageId },
+    }),
+
+  disconnectFacebook: () =>
+    api<{ disconnected: boolean }>('/tenant/facebook/disconnect', { method: 'POST' }),
+
+  // Services
+  getServices: (filter: 'active' | 'deleted' | 'all' = 'all') =>
+    api<{ services: any[] }>(`/services?filter=${filter}`),
+
+  getService: (id: string) =>
+    api<{ service: any }>(`/services/${id}`),
+
+  createService: (data: { name: string; duration_min: number; price?: number; show_price?: boolean }) =>
+    api<{ service: any }>('/services', { method: 'POST', body: data }),
+
+  updateService: (id: string, data: Record<string, unknown>) =>
+    api<{ service: any }>(`/services/${id}`, { method: 'PATCH', body: data }),
+
+  deleteService: (id: string) =>
+    api<{ deleted: boolean }>(`/services/${id}`, { method: 'DELETE' }),
+
+  restoreService: (id: string) =>
+    api<{ service: any }>(`/services/${id}/restore`, { method: 'POST' }),
+
+  permanentDeleteService: (id: string) =>
+    api<{ permanentlyDeleted: boolean }>(`/services/${id}/permanent`, { method: 'DELETE' }),
+
+  // Slots
+  getSlots: (params?: { service_id?: string; date_from?: string; date_to?: string; status?: string }) => {
+    const searchParams = new URLSearchParams();
+    if (params?.service_id) searchParams.set('service_id', params.service_id);
+    if (params?.date_from) searchParams.set('date_from', params.date_from);
+    if (params?.date_to) searchParams.set('date_to', params.date_to);
+    if (params?.status) searchParams.set('status', params.status);
+    return api<{ slots: any[] }>(`/slots?${searchParams}`);
+  },
+
+  createSlot: (data: { service_id: string; start_time: string; end_time: string }) =>
+    api<{ slot: any }>('/slots', { method: 'POST', body: data }),
+
+  createSlotsBulk: (data: {
+    service_id: string;
+    date: string;
+    start_time: string;
+    end_time: string;
+    interval_min?: number;
+  }) =>
+    api<{ created: number; slots: any[] }>('/slots/bulk', { method: 'POST', body: data }),
+
+  deleteSlot: (id: string) =>
+    api<{ deleted: boolean }>(`/slots/${id}`, { method: 'DELETE' }),
+
+  // Bookings
+  getBookings: (params?: { status?: string; date_from?: string; date_to?: string }) => {
+    const searchParams = new URLSearchParams();
+    if (params?.status) searchParams.set('status', params.status);
+    if (params?.date_from) searchParams.set('date_from', params.date_from);
+    if (params?.date_to) searchParams.set('date_to', params.date_to);
+    return api<{ bookings: any[] }>(`/bookings?${searchParams}`);
+  },
+
+  getTodayBookings: () =>
+    api<{ bookings: any[] }>('/bookings/today'),
+
+  getBookingStats: () =>
+    api<{ stats: any }>('/bookings/stats'),
+
+  cancelBooking: (id: string, notifyCustomer = true, reason?: string) =>
+    api<{ booking: any; customer_notified: boolean }>(`/bookings/${id}/cancel`, {
+      method: 'POST',
+      body: { notify_customer: notifyCustomer, reason },
+    }),
+
+  // Dashboard
+  getDashboard: () =>
+    api<{ stats: any; today_bookings: any[]; services_count: number }>('/dashboard'),
+
+  getCalendar: (dateFrom?: string, dateTo?: string) => {
+    const searchParams = new URLSearchParams();
+    if (dateFrom) searchParams.set('date_from', dateFrom);
+    if (dateTo) searchParams.set('date_to', dateTo);
+    return api<{ events: any[] }>(`/dashboard/calendar?${searchParams}`);
+  },
+};

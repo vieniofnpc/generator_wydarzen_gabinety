@@ -1,0 +1,428 @@
+// =============================================================================
+// Bot Handler Service
+// Main orchestrator for Messenger bot conversation flow
+// =============================================================================
+
+import { getUserProfile } from '../lib/facebook.js';
+import { parsePayload, MAX_ACTIVE_BOOKINGS } from '@slotbot/shared';
+import type { Tenant, CustomerState } from '@slotbot/shared';
+import { getTenant, getTenantByPageId } from './tenant.service.js';
+import { getServices } from './service.service.js';
+import { getAvailableSlots, lockSlot, unlockSlot, getSlot } from './slot.service.js';
+import { getCustomerByPsid, upsertCustomer } from './customer.service.js';
+import {
+  createBooking,
+  cancelBooking,
+  getCustomerBookings,
+  countActiveBookings,
+  getBooking,
+} from './booking.service.js';
+import {
+  getOrCreateState,
+  transitionState,
+  resetState,
+  clearState,
+} from './bot-state.service.js';
+import * as messenger from './bot-messenger.service.js';
+
+// Pagination state (in-memory, per user)
+const slotPagination = new Map<string, number>();
+
+/**
+ * Main handler for incoming Messenger events
+ */
+export async function handleMessengerEvent(
+  pageId: string,
+  senderPsid: string,
+  event: {
+    type: 'message' | 'postback' | 'optin';
+    text?: string;
+    payload?: string;
+    quickReplyPayload?: string;
+    ref?: string;
+  }
+): Promise<void> {
+  // Get tenant by Facebook Page ID
+  const tenant = await getTenantByPageId(pageId);
+  if (!tenant || !tenant.fb_access_token) {
+    console.error(`No tenant found for page ${pageId}`);
+    return;
+  }
+
+  const accessToken = tenant.fb_access_token;
+
+  try {
+    // Handle postback or quick reply payload
+    const payload = event.payload || event.quickReplyPayload;
+    if (payload) {
+      await handlePayload(tenant, accessToken, senderPsid, payload);
+      return;
+    }
+
+    // Handle optin (from m.me link with ref)
+    if (event.type === 'optin' && event.ref) {
+      await handleOptin(tenant, accessToken, senderPsid, event.ref);
+      return;
+    }
+
+    // Handle text message (fallback)
+    if (event.type === 'message' && event.text) {
+      await handleTextMessage(tenant, accessToken, senderPsid, event.text);
+      return;
+    }
+  } catch (error) {
+    console.error('Error handling messenger event:', error);
+    // Send generic error message
+    try {
+      await messenger.sendFallback(accessToken, senderPsid);
+    } catch {
+      // Ignore send errors
+    }
+  }
+}
+
+/**
+ * Handles postback and quick reply payloads
+ */
+async function handlePayload(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  payload: string
+): Promise<void> {
+  const parsed = parsePayload(payload);
+
+  switch (parsed.type) {
+    case 'GET_STARTED':
+    case 'BACK_TO_MENU':
+      await handleGetStarted(tenant, accessToken, psid);
+      break;
+
+    case 'BOOK_START':
+      await handleBookStart(tenant, accessToken, psid);
+      break;
+
+    case 'SERVICE':
+      await handleServiceSelection(tenant, accessToken, psid, parsed.id!);
+      break;
+
+    case 'SLOT':
+      await handleSlotSelection(tenant, accessToken, psid, parsed.id!);
+      break;
+
+    case 'CONFIRM_BOOKING':
+      await handleConfirmBooking(tenant, accessToken, psid);
+      break;
+
+    case 'BOOK_MANAGE':
+      await handleManageBookings(tenant, accessToken, psid);
+      break;
+
+    case 'CANCEL_BOOKING':
+      await handleCancelBooking(tenant, accessToken, psid, parsed.id!);
+      break;
+
+    case 'MORE_SLOTS':
+      await handleMoreSlots(tenant, accessToken, psid);
+      break;
+
+    default:
+      await messenger.sendFallback(accessToken, psid);
+  }
+}
+
+/**
+ * Handles GET_STARTED payload (first interaction)
+ */
+async function handleGetStarted(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  // Get or create customer
+  const profile = await getUserProfile(accessToken, psid);
+  await upsertCustomer(tenant.id, {
+    psid,
+    first_name: profile.first_name,
+  });
+
+  // Reset state
+  await resetState(tenant.id, psid);
+  slotPagination.delete(psid);
+
+  // Send welcome message
+  await messenger.sendWelcome(accessToken, psid, profile.first_name);
+
+  // Transition to WELCOME state
+  await transitionState(tenant.id, psid, 'WELCOME');
+}
+
+/**
+ * Handles BOOK_START payload
+ */
+async function handleBookStart(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  // Check active bookings limit
+  const customer = await getCustomerByPsid(tenant.id, psid);
+  if (customer) {
+    const activeCount = await countActiveBookings(tenant.id, customer.id);
+    if (activeCount >= MAX_ACTIVE_BOOKINGS) {
+      await messenger.sendMaxBookingsReached(accessToken, psid);
+      return;
+    }
+  }
+
+  // Get active services
+  const services = await getServices(tenant.id, true);
+
+  if (services.length === 0) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  // Send service selection
+  await messenger.sendServiceSelection(
+    accessToken,
+    psid,
+    services,
+    tenant.settings.display.showPrices
+  );
+
+  // Transition to SELECT_SERVICE state
+  await transitionState(tenant.id, psid, 'SELECT_SERVICE');
+  slotPagination.delete(psid);
+}
+
+/**
+ * Handles service selection
+ */
+async function handleServiceSelection(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  serviceId: string
+): Promise<void> {
+  // Reset pagination
+  slotPagination.set(psid, 0);
+
+  // Get available slots
+  const slots = await getAvailableSlots(tenant.id, serviceId, 6);
+
+  // Send slot selection
+  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
+
+  // Transition to SELECT_SLOT state with selected service
+  await transitionState(tenant.id, psid, 'SELECT_SLOT', {
+    selectedServiceId: serviceId,
+    selectedSlotId: null,
+  });
+}
+
+/**
+ * Handles slot selection
+ */
+async function handleSlotSelection(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  slotId: string
+): Promise<void> {
+  // Try to lock the slot
+  const lockedSlot = await lockSlot(tenant.id, slotId, psid);
+
+  if (!lockedSlot) {
+    // Slot was taken
+    await messenger.sendSlotTaken(accessToken, psid);
+    return;
+  }
+
+  // Get slot details for confirmation
+  const slot = await getSlot(tenant.id, slotId);
+  if (!slot) {
+    await unlockSlot(tenant.id, slotId, psid);
+    await messenger.sendSlotTaken(accessToken, psid);
+    return;
+  }
+
+  // Auto-confirm immediately (simplified flow)
+  await handleConfirmBookingInternal(tenant, accessToken, psid, slotId);
+}
+
+/**
+ * Handles booking confirmation
+ */
+async function handleConfirmBooking(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  const state = await getOrCreateState(tenant.id, psid);
+  if (!state.selected_slot_id) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  await handleConfirmBookingInternal(tenant, accessToken, psid, state.selected_slot_id);
+}
+
+/**
+ * Internal booking confirmation logic
+ */
+async function handleConfirmBookingInternal(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  slotId: string
+): Promise<void> {
+  // Get or create customer
+  const customer = await getCustomerByPsid(tenant.id, psid);
+  if (!customer) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  try {
+    // Create booking (this confirms the slot)
+    const booking = await createBooking(tenant.id, customer.id, slotId, psid);
+
+    // Get full booking details
+    const fullBooking = await getBooking(tenant.id, booking.id);
+    if (!fullBooking) {
+      throw new Error('Booking created but not found');
+    }
+
+    // Send confirmation
+    await messenger.sendBookingConfirmation(accessToken, psid, fullBooking, tenant);
+
+    // Clear state
+    await clearState(tenant.id, psid);
+    slotPagination.delete(psid);
+
+    // Transition to BOOKED state
+    await transitionState(tenant.id, psid, 'BOOKED');
+  } catch (error) {
+    console.error('Booking creation failed:', error);
+    await messenger.sendSlotTaken(accessToken, psid);
+  }
+}
+
+/**
+ * Handles "My bookings" (BOOK_MANAGE payload)
+ */
+async function handleManageBookings(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  const customer = await getCustomerByPsid(tenant.id, psid);
+
+  if (!customer) {
+    // New user with no bookings
+    await messenger.sendMyBookings(accessToken, psid, []);
+    return;
+  }
+
+  const bookings = await getCustomerBookings(tenant.id, customer.id);
+  await messenger.sendMyBookings(accessToken, psid, bookings);
+
+  // Transition to MANAGE_MENU state
+  await transitionState(tenant.id, psid, 'MANAGE_MENU');
+}
+
+/**
+ * Handles booking cancellation by customer
+ */
+async function handleCancelBooking(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  bookingId: string
+): Promise<void> {
+  try {
+    const booking = await getBooking(tenant.id, bookingId);
+    if (!booking) {
+      await messenger.sendFallback(accessToken, psid);
+      return;
+    }
+
+    // Verify the booking belongs to this customer
+    const customer = await getCustomerByPsid(tenant.id, psid);
+    if (!customer || booking.customer_id !== customer.id) {
+      await messenger.sendFallback(accessToken, psid);
+      return;
+    }
+
+    // Cancel the booking
+    await cancelBooking(tenant.id, bookingId);
+
+    // Send confirmation
+    await messenger.sendCancellationConfirmation(
+      accessToken,
+      psid,
+      booking.slot.service.name,
+      booking.slot.start_time
+    );
+
+    // Transition to CANCELLED state, then back to WELCOME
+    await transitionState(tenant.id, psid, 'CANCELLED');
+    await clearState(tenant.id, psid);
+  } catch (error) {
+    console.error('Cancellation failed:', error);
+    await messenger.sendFallback(accessToken, psid);
+  }
+}
+
+/**
+ * Handles "more slots" pagination
+ */
+async function handleMoreSlots(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  const state = await getOrCreateState(tenant.id, psid);
+  if (!state.selected_service_id) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  // Increment pagination offset
+  const currentOffset = slotPagination.get(psid) ?? 0;
+  const newOffset = currentOffset + 5;
+  slotPagination.set(psid, newOffset);
+
+  // Get next page of slots
+  const slots = await getAvailableSlots(tenant.id, state.selected_service_id, 6, newOffset);
+
+  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
+}
+
+/**
+ * Handles optin from m.me link with ref
+ */
+async function handleOptin(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  ref: string
+): Promise<void> {
+  // For now, treat same as GET_STARTED
+  // In the future, could use ref for tracking or specific flows
+  await handleGetStarted(tenant, accessToken, psid);
+}
+
+/**
+ * Handles free text messages (fallback)
+ */
+async function handleTextMessage(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  text: string
+): Promise<void> {
+  // Always send fallback with menu buttons
+  await messenger.sendFallback(accessToken, psid);
+}

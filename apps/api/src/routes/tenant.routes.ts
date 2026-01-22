@@ -1,0 +1,190 @@
+// =============================================================================
+// Tenant Routes
+// =============================================================================
+
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { requireAuth, getTenantId } from '../middleware/auth.js';
+import {
+  getTenant,
+  updateTenant,
+  connectFacebookPage,
+  disconnectFacebookPage,
+  updateNotificationSettings,
+} from '../services/tenant.service.js';
+import {
+  exchangeToken,
+  getPageAccessToken,
+  setupMessengerProfile,
+} from '../lib/facebook.js';
+
+const updateTenantSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  address: z.string().max(500).optional(),
+  google_maps_link: z.string().url().optional(),
+  is_test_mode: z.boolean().optional(),
+});
+
+const updateNotificationsSchema = z.object({
+  confirmation: z.boolean().optional(),
+  reminder24h: z.boolean().optional(),
+  reminder2h: z.boolean().optional(),
+  postVisit: z.boolean().optional(),
+});
+
+const facebookConnectSchema = z.object({
+  access_token: z.string().min(1),
+  page_id: z.string().min(1),
+});
+
+export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
+  // All routes require authentication
+  fastify.addHook('preHandler', requireAuth);
+
+  // Get current tenant
+  fastify.get('/', async (request, reply) => {
+    const tenantId = getTenantId(request);
+    const tenant = await getTenant(tenantId);
+
+    if (!tenant) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Tenant not found' },
+      });
+    }
+
+    // Remove sensitive data
+    const { fb_access_token, ...safeTenant } = tenant;
+
+    return {
+      success: true,
+      data: {
+        tenant: {
+          ...safeTenant,
+          fb_connected: !!tenant.fb_page_id,
+        },
+      },
+    };
+  });
+
+  // Update tenant
+  fastify.patch('/', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = updateTenantSchema.parse(request.body);
+
+      const updated = await updateTenant(tenantId, body);
+
+      const { fb_access_token, ...safeTenant } = updated;
+
+      return {
+        success: true,
+        data: { tenant: safeTenant },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+      throw error;
+    }
+  });
+
+  // Update notification settings
+  fastify.patch('/notifications', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = updateNotificationsSchema.parse(request.body);
+
+      await updateNotificationSettings(tenantId, body);
+
+      const tenant = await getTenant(tenantId);
+
+      return {
+        success: true,
+        data: { notifications: tenant?.settings.notifications },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+      throw error;
+    }
+  });
+
+  // Connect Facebook Page
+  fastify.post('/facebook/connect', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = facebookConnectSchema.parse(request.body);
+
+      // Exchange for long-lived token
+      const longLivedToken = await exchangeToken(body.access_token);
+
+      // Get page access token
+      const pageAccessToken = await getPageAccessToken(
+        longLivedToken.access_token,
+        body.page_id
+      );
+
+      // Save to database
+      await connectFacebookPage(tenantId, body.page_id, pageAccessToken);
+
+      // Setup Messenger profile (Get Started button, menu)
+      await setupMessengerProfile(pageAccessToken);
+
+      return {
+        success: true,
+        data: {
+          connected: true,
+          page_id: body.page_id,
+        },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+
+      console.error('Facebook connect error:', error);
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'FACEBOOK_CONNECT_FAILED',
+          message: error instanceof Error ? error.message : 'Failed to connect Facebook',
+        },
+      });
+    }
+  });
+
+  // Disconnect Facebook Page
+  fastify.post('/facebook/disconnect', async (request, reply) => {
+    const tenantId = getTenantId(request);
+
+    await disconnectFacebookPage(tenantId);
+
+    return {
+      success: true,
+      data: { disconnected: true },
+    };
+  });
+};

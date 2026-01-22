@@ -1,0 +1,31 @@
+{
+  "name": "slotbot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SlotBot - SaaS dla automatyzacji rezerwacji przez Facebook Messenger",
+  "scripts": {
+    "dev": "pnpm --parallel dev",
+    "dev:api": "pnpm --filter @slotbot/api dev",
+    "dev:web": "pnpm --filter @slotbot/web dev",
+    "build": "pnpm --parallel build",
+    "build:api": "pnpm --filter @slotbot/api build",
+    "build:web": "pnpm --filter @slotbot/web build",
+    "lint": "pnpm --parallel lint",
+    "test": "pnpm --parallel test",
+    "clean": "pnpm --parallel clean",
+    "typecheck": "pnpm --parallel typecheck"
+  },
+  "keywords": [
+    "slotbot",
+    "messenger",
+    "booking",
+    "salon",
+    "saas"
+  ],
+  "author": "",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  }
+}

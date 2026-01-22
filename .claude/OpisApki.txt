@@ -1,0 +1,15 @@
+Chce stworzyć aplikację, które będzie łączyła salony kosmetyczne, które prowadzą szkolenia z osobami chętnymi do bycia modelami.
+
+Dla salonów kosmetycznych aplikacja ma udostepniać panel administratora z funkcjami:
+- logowanie dla administratora każdego z salonów
+- po zalogowaniu administrator widzi tylko dane dla jego gabinetu
+- administrator ma możliwość dodawania zabiegu kosmetycznego z tytułem, datą, godziną i opisem zabiegu kosmetycznego
+- administrator ma możliwość dodać zabieg dla więcej niż jednej osoby, wtedy powinien móc wybrać przedział czasu oraz ile trwa jedna sesja np. 12:00-13:00, czas sesji - 30 minut czyli na dany zabieg są dwa miejsca, od 12:00-12:20 i 12:30-13:00
+- administrator ma możliwość edytowania i usuwania zabiegów(zabieg trafia do kosza z kąd może zostać przywrócony)
+- każdy stworzony przez administratora zabieg oznacza również stworzenie odpowiadającego mu formularza, który będzie używany przez modeli do zapisu na dany zabieg, każdy formularz powinien mieć unikalny link
+- panel powinien mieć też zakładkę gdzie będzie widoczna ilość wolnych miejsc na zabiegi, ilość zarezerwowanych miejsc, itd.
+- wszystkie dane chce trzymać w supabase
+- logowanie administratorów chce obsługiwać przez supabase
+
+Dla modeli zapisujących się na zabiegi:
+- po otwarciu formularza 
