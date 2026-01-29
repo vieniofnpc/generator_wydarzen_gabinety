@@ -28,6 +28,9 @@ importers:
       '@supabase/supabase-js':
         specifier: ^2.39.3
         version: 2.90.1
+      dayjs:
+        specifier: ^1.11.19
+        version: 1.11.19
       dotenv:
         specifier: ^16.3.1
         version: 16.6.1

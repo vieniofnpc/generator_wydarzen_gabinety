@@ -159,4 +159,27 @@ export const apiClient = {
     if (dateTo) searchParams.set('date_to', dateTo);
     return api<{ events: any[] }>(`/dashboard/calendar?${searchParams}`);
   },
+
+  // Posts (Facebook post generation)
+  getPostTemplates: () =>
+    api<{ templates: any[] }>('/posts/templates'),
+
+  generatePost: (data: {
+    template_id: string;
+    service_id: string;
+    date: string;
+    slot_ids: string[];
+  }) =>
+    api<{ post: any }>('/posts/generate', { method: 'POST', body: data }),
+
+  updatePostStatus: (id: string, status: 'draft' | 'copied') =>
+    api<{ post: any }>(`/posts/${id}/status`, { method: 'PATCH', body: { status } }),
+
+  getGeneratedPosts: (params?: { service_id?: string; date?: string; status?: 'draft' | 'copied' }) => {
+    const searchParams = new URLSearchParams();
+    if (params?.service_id) searchParams.set('service_id', params.service_id);
+    if (params?.date) searchParams.set('date', params.date);
+    if (params?.status) searchParams.set('status', params.status);
+    return api<{ posts: any[] }>(`/posts?${searchParams}`);
+  },
 };

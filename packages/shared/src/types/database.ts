@@ -229,3 +229,76 @@ export interface CreateCustomerInput {
   phone?: string;
   email?: string;
 }
+
+// -----------------------------------------------------------------------------
+// Post Templates & Generated Posts
+// -----------------------------------------------------------------------------
+
+export type PostStyle = 'neutral' | 'sales' | 'short';
+export type PostStatus = 'draft' | 'copied';
+export type PostChannel = 'facebook';
+
+// Structure for template rendering
+export interface PostTemplateStructure {
+  header: string;
+  date_line: string;
+  slots_block: {
+    type: 'list';
+    prefix: string;
+    item: string;
+    max_items: number;
+    overflow: string;
+  };
+  cta: string;
+  emotion_line?: string; // Optional emotional line for sales style
+}
+
+// Rules for post generation
+export interface PostTemplateRules {
+  max_slots: number;
+  group_by: 'day';
+  date_format: 'long_pl' | 'short_pl';
+  sort: 'asc' | 'desc';
+}
+
+// Table: post_templates
+export interface PostTemplate {
+  id: string; // UUID
+  code: string; // e.g., FB_NEUTRAL_V1
+  channel: PostChannel;
+  style: PostStyle;
+  name: string; // Display name, e.g., "Neutralny / Informacyjny"
+  language: string; // e.g., 'pl'
+  version: number;
+  structure_json: PostTemplateStructure;
+  rules_json: PostTemplateRules;
+  is_active: boolean;
+  created_at: string;
+}
+
+// Table: generated_posts
+export interface GeneratedPost {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  template_id: string; // FK → post_templates
+  service_id: string; // FK → services
+  date: string; // Date for which post was generated (YYYY-MM-DD)
+  content: string; // Generated post content
+  status: PostStatus;
+  slot_ids: string[]; // Array of slot IDs included in the post
+  metadata: {
+    service_name: string;
+    slots_count: number;
+    generated_at: string;
+  };
+  created_at: string;
+  copied_at: string | null;
+}
+
+// Input types
+export interface GeneratePostInput {
+  template_id: string;
+  service_id: string;
+  date: string; // YYYY-MM-DD
+  slot_ids: string[];
+}

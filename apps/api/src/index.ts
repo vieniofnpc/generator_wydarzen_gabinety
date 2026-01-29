@@ -18,6 +18,7 @@ import { bookingsRoutes } from './routes/bookings.routes.js';
 import { dashboardRoutes } from './routes/dashboard.routes.js';
 import { webhookRoutes } from './routes/webhook.routes.js';
 import { cronRoutes } from './routes/cron.routes.js';
+import { postsRoutes } from './routes/posts.routes.js';
 
 // Create Fastify instance
 const fastify = Fastify({
@@ -100,6 +101,7 @@ async function registerRoutes() {
       await api.register(slotsRoutes, { prefix: '/slots' });
       await api.register(bookingsRoutes, { prefix: '/bookings' });
       await api.register(dashboardRoutes, { prefix: '/dashboard' });
+      await api.register(postsRoutes, { prefix: '/posts' });
     },
     { prefix: '/api/v1' }
   );

@@ -23,6 +23,8 @@ import {
   Accordion,
   Table,
   Tooltip,
+  Textarea,
+  Loader,
 } from '@mantine/core';
 import { DatePickerInput, TimeInput } from '@mantine/dates';
 import { useForm } from '@mantine/form';
@@ -36,6 +38,9 @@ import {
   IconClock,
   IconCalendar,
   IconChevronDown,
+  IconBrandFacebook,
+  IconCopy,
+  IconCheck,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import dayjs from 'dayjs';
@@ -132,6 +137,14 @@ export default function SlotsPage() {
   const [selectedService, setSelectedService] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
+  // Post generation state
+  const [postModalOpened, { open: openPostModal, close: closePostModal }] = useDisclosure(false);
+  const [selectedGroup, setSelectedGroup] = useState<SlotGroup | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [generatedContent, setGeneratedContent] = useState<string>('');
+  const [generatedPostId, setGeneratedPostId] = useState<string | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
+
   const form = useForm<BulkSlotFormValues>({
     initialValues: {
       service_id: '',
@@ -173,6 +186,42 @@ export default function SlotsPage() {
     if (!slotsData?.slots) return [];
     return groupSlots(slotsData.slots);
   }, [slotsData?.slots]);
+
+  // Fetch post templates
+  const { data: templatesData } = useQuery({
+    queryKey: ['postTemplates'],
+    queryFn: () => apiClient.getPostTemplates(),
+  });
+
+  // Generate post mutation
+  const generatePostMutation = useMutation({
+    mutationFn: (data: { template_id: string; service_id: string; date: string; slot_ids: string[] }) =>
+      apiClient.generatePost(data),
+    onSuccess: (data) => {
+      setGeneratedContent(data.post.content);
+      setGeneratedPostId(data.post.id);
+      setIsCopied(false); // Reset copied state when new post is generated
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się wygenerować posta',
+        color: 'red',
+      });
+    },
+  });
+
+  // Update post status mutation
+  const updatePostStatusMutation = useMutation({
+    mutationFn: (postId: string) => apiClient.updatePostStatus(postId, 'copied'),
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się zaktualizować statusu',
+        color: 'red',
+      });
+    },
+  });
 
   const createBulkMutation = useMutation({
     mutationFn: (values: BulkSlotFormValues) =>
@@ -225,8 +274,89 @@ export default function SlotsPage() {
     label: `${s.name} (${s.duration_min} min)`,
   })) || [];
 
+  // Template options for select
+  const templateOptions = templatesData?.templates.map((t: any) => ({
+    value: t.id,
+    label: t.name,
+  })) || [];
+
   const handleSubmit = (values: BulkSlotFormValues) => {
     createBulkMutation.mutate(values);
+  };
+
+  // Open post modal and optionally generate if template is already selected
+  const handleOpenPostModal = (group: SlotGroup) => {
+    setSelectedGroup(group);
+    setGeneratedContent('');
+    openPostModal();
+
+    // If a template is already selected (from previous use), auto-generate
+    if (selectedTemplateId) {
+      const freeSlotIds = group.slots.filter((s) => s.status === 'FREE').map((s) => s.id);
+      if (freeSlotIds.length > 0) {
+        generatePostMutation.mutate({
+          template_id: selectedTemplateId,
+          service_id: group.serviceId,
+          date: group.date,
+          slot_ids: freeSlotIds,
+        });
+      }
+    }
+  };
+
+  // Handle template selection change
+  const handleTemplateChange = (templateId: string | null) => {
+    setSelectedTemplateId(templateId);
+    if (templateId && selectedGroup) {
+      const freeSlotIds = selectedGroup.slots.filter((s) => s.status === 'FREE').map((s) => s.id);
+      if (freeSlotIds.length > 0) {
+        generatePostMutation.mutate({
+          template_id: templateId,
+          service_id: selectedGroup.serviceId,
+          date: selectedGroup.date,
+          slot_ids: freeSlotIds,
+        });
+      }
+    } else {
+      setGeneratedContent('');
+    }
+  };
+
+  // Close post modal and reset state
+  const handleClosePostModal = () => {
+    closePostModal();
+    setSelectedGroup(null);
+    setGeneratedContent('');
+    setGeneratedPostId(null);
+    setIsCopied(false);
+  };
+
+  // Handle copy and update status
+  const handleCopyPost = async () => {
+    if (!generatedContent) return;
+
+    try {
+      // Copy to clipboard
+      await navigator.clipboard.writeText(generatedContent);
+      setIsCopied(true);
+
+      // Update status in database
+      if (generatedPostId) {
+        updatePostStatusMutation.mutate(generatedPostId);
+      }
+
+      notifications.show({
+        title: 'Skopiowano!',
+        message: 'Treść posta została skopiowana do schowka',
+        color: 'teal',
+      });
+    } catch (err) {
+      notifications.show({
+        title: 'Błąd',
+        message: 'Nie udało się skopiować do schowka',
+        color: 'red',
+      });
+    }
   };
 
   if (error) {
@@ -327,6 +457,21 @@ export default function SlotsPage() {
                       <Badge variant="default" size="sm">
                         {group.slots.length} terminów
                       </Badge>
+                      {group.freeCount > 0 && (
+                        <Tooltip label="Generuj post na Facebooka">
+                          <ActionIcon
+                            variant="light"
+                            color="blue"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenPostModal(group);
+                            }}
+                          >
+                            <IconBrandFacebook size={14} />
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
                     </Group>
                   </Group>
                 </Accordion.Control>
@@ -434,6 +579,89 @@ export default function SlotsPage() {
             </Group>
           </Stack>
         </form>
+      </Modal>
+
+      {/* Post Generation Modal */}
+      <Modal
+        opened={postModalOpened}
+        onClose={handleClosePostModal}
+        title={
+          <Group gap="xs">
+            <IconBrandFacebook size={20} />
+            <span>Generuj post na Facebooka</span>
+          </Group>
+        }
+        size="lg"
+      >
+        <Stack>
+          {selectedGroup && (
+            <Paper withBorder p="sm" radius="md" bg="gray.0">
+              <Group gap="xs">
+                <Text size="sm" fw={500}>{selectedGroup.serviceName}</Text>
+                <Text size="sm" c="dimmed">•</Text>
+                <Text size="sm" c="dimmed">{selectedGroup.dateFormatted}</Text>
+                <Text size="sm" c="dimmed">•</Text>
+                <Badge color="green" variant="light" size="sm">
+                  {selectedGroup.freeCount} wolnych terminów
+                </Badge>
+              </Group>
+            </Paper>
+          )}
+
+          <Select
+            label="Styl posta"
+            placeholder="Wybierz styl"
+            data={templateOptions}
+            value={selectedTemplateId}
+            onChange={handleTemplateChange}
+            description="Wybierz jeden z dostępnych stylów posta"
+          />
+
+          <div style={{ position: 'relative' }}>
+            <Textarea
+              label="Wygenerowany post"
+              placeholder="Wybierz styl, aby wygenerować treść posta..."
+              value={generatedContent}
+              readOnly
+              minRows={10}
+              maxRows={15}
+              autosize
+              styles={{
+                input: {
+                  fontFamily: 'monospace',
+                  fontSize: '14px',
+                },
+              }}
+            />
+            {generatePostMutation.isPending && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  transform: 'translate(-50%, -50%)',
+                }}
+              >
+                <Loader size="sm" />
+              </div>
+            )}
+          </div>
+
+          <Group justify="flex-end" mt="md">
+            <Button variant="subtle" onClick={handleClosePostModal}>
+              Zamknij
+            </Button>
+            <Button
+              color={isCopied ? 'teal' : 'blue'}
+              leftSection={isCopied ? <IconCheck size={16} /> : <IconCopy size={16} />}
+              onClick={handleCopyPost}
+              disabled={!generatedContent}
+              loading={updatePostStatusMutation.isPending}
+            >
+              {isCopied ? 'Skopiowano!' : 'Kopiuj do schowka'}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
     </Container>
   );
