@@ -12,8 +12,10 @@ export async function validateFacebookSignature(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
+  console.log('[WEBHOOK] Signature validation started');
   const signature = request.headers['x-hub-signature-256'] as string | undefined;
-  const rawBody = request.rawBody;
+  const rawBody = (request as any).rawBody;
+  console.log('[WEBHOOK] Has signature:', !!signature, '| Has rawBody:', !!rawBody);
 
   if (!rawBody) {
     return reply.status(400).send({

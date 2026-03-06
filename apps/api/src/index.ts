@@ -65,14 +65,14 @@ async function registerPlugins() {
   await fastify.register(sensible);
 
   // Enable raw body for webhook signature validation
+  // Note: with parseAs:'string', Fastify passes the FastifyRequest (not IncomingMessage) as first arg
+  fastify.decorateRequest('rawBody', null);
   fastify.addContentTypeParser(
     'application/json',
     { parseAs: 'string' },
     (req, body, done) => {
       try {
-        // Store raw body for signature validation
         (req as any).rawBody = body;
-        // Handle empty body (e.g., POST requests without payload)
         const bodyStr = (body as string).trim();
         const json = bodyStr ? JSON.parse(bodyStr) : {};
         done(null, json);
@@ -81,6 +81,7 @@ async function registerPlugins() {
       }
     }
   );
+
 }
 
 // Register routes

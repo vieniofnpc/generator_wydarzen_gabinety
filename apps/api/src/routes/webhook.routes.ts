@@ -41,6 +41,9 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
       rawBody: true, // Enable raw body for signature validation
     },
   }, async (request, reply) => {
+    console.log('[WEBHOOK] POST /messenger received');
+    console.log('[WEBHOOK] Body:', JSON.stringify(request.body, null, 2));
+
     const body = request.body as MessengerWebhookEvent;
 
     // Must respond 200 immediately (Facebook requirement)
@@ -48,6 +51,7 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
 
     // Process events asynchronously
     if (body.object !== 'page') {
+      console.log('[WEBHOOK] Ignoring non-page object:', body.object);
       return;
     }
 

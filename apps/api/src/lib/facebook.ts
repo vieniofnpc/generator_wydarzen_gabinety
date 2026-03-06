@@ -77,10 +77,14 @@ export function validateWebhookSignature(
 
   const receivedSignature = signature.replace('sha256=', '');
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSignature, 'hex'),
-    Buffer.from(receivedSignature, 'hex')
-  );
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(expectedSignature, 'hex'),
+      Buffer.from(receivedSignature, 'hex')
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -167,6 +171,31 @@ export async function setupMessengerProfile(pageAccessToken: string): Promise<vo
       ],
     }),
   });
+}
+
+/**
+ * Subscribes a page to the app webhook (required for Messenger events).
+ * Must be called when a salon connects their Facebook page.
+ */
+export async function subscribePageToWebhook(
+  pageId: string,
+  pageAccessToken: string
+): Promise<void> {
+  const response = await fetch(
+    `${FB_GRAPH_API_URL}/${pageId}/subscribed_apps?access_token=${pageAccessToken}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscribed_fields: ['messages', 'messaging_postbacks'],
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    const error = await response.json() as { error?: { message?: string } };
+    throw new Error(`Failed to subscribe page to webhook: ${error.error?.message}`);
+  }
 }
 
 /**

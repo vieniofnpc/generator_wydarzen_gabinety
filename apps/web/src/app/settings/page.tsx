@@ -4,22 +4,23 @@
 // Settings Page
 // =============================================================================
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Container,
   Title,
-  Card,
   Text,
   Group,
   Stack,
   TextInput,
   Button,
   Switch,
-  Divider,
   Alert,
   Paper,
   Skeleton,
   Badge,
+  Modal,
+  Radio,
+  Loader,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
@@ -28,16 +29,30 @@ import {
   IconBrandFacebook,
   IconAlertCircle,
   IconCheck,
-  IconSettings,
   IconBell,
   IconBuilding,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
+import { useFacebookSDK } from '@/hooks/useFacebookSDK';
+
+interface FacebookPage {
+  id: string;
+  name: string;
+  access_token: string;
+  category: string;
+}
 
 export default function SettingsPage() {
   const queryClient = useQueryClient();
   const { setTenant } = useAppStore();
+  const { isLoaded: fbLoaded, isLoading: fbLoading, error: fbError, login: fbLogin } = useFacebookSDK();
+
+  // State for page selection modal
+  const [showPageModal, setShowPageModal] = useState(false);
+  const [availablePages, setAvailablePages] = useState<FacebookPage[]>([]);
+  const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['tenant'],
@@ -125,6 +140,34 @@ export default function SettingsPage() {
     },
   });
 
+  const connectFacebookMutation = useMutation({
+    mutationFn: ({ accessToken, pageId }: { accessToken: string; pageId: string }) =>
+      apiClient.connectFacebook(accessToken, pageId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tenant'] });
+      setTenant({
+        id: data!.tenant.id,
+        name: data!.tenant.name,
+        fb_connected: true,
+      });
+      setShowPageModal(false);
+      setAvailablePages([]);
+      setSelectedPageId(null);
+      notifications.show({
+        title: 'Sukces! 🎉',
+        message: 'Strona Facebook została połączona. Bot Messenger jest teraz aktywny!',
+        color: 'green',
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się połączyć z Facebookiem',
+        color: 'red',
+      });
+    },
+  });
+
   const disconnectFacebookMutation = useMutation({
     mutationFn: apiClient.disconnectFacebook,
     onSuccess: () => {
@@ -148,6 +191,52 @@ export default function SettingsPage() {
       });
     },
   });
+
+  // Handle Facebook login button click
+  const handleFacebookConnect = async () => {
+    if (!fbLoaded) {
+      notifications.show({
+        title: 'Błąd',
+        message: 'Facebook SDK nie jest jeszcze załadowane. Spróbuj ponownie za chwilę.',
+        color: 'red',
+      });
+      return;
+    }
+
+    try {
+      setIsConnecting(true);
+      const { pages } = await fbLogin();
+
+      if (pages.length === 1) {
+        // Only one page - connect directly
+        const page = pages[0];
+        connectFacebookMutation.mutate({
+          accessToken: page.access_token,
+          pageId: page.id,
+        });
+      } else {
+        // Multiple pages - show selection modal
+        setAvailablePages(pages);
+        setSelectedPageId(pages[0].id);
+        setShowPageModal(true);
+      }
+    } catch (err) {
+      // Error already shown by hook
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  // Handle page selection confirmation
+  const handlePageSelect = () => {
+    const selectedPage = availablePages.find((p) => p.id === selectedPageId);
+    if (!selectedPage) return;
+
+    connectFacebookMutation.mutate({
+      accessToken: selectedPage.access_token,
+      pageId: selectedPage.id,
+    });
+  };
 
   if (error) {
     return (
@@ -294,6 +383,9 @@ export default function SettingsPage() {
                   Strona ID: {data.tenant.fb_page_id}
                 </Text>
               </Group>
+              <Text size="sm" c="dimmed">
+                Bot Messenger jest aktywny i przyjmuje rezerwacje.
+              </Text>
               <Button
                 color="red"
                 variant="light"
@@ -311,25 +403,78 @@ export default function SettingsPage() {
                   Połącz swoją stronę Facebook, aby klientki mogły rezerwować przez Messenger.
                 </Text>
               </Alert>
+
+              {fbError && (
+                <Alert color="red" variant="light" icon={<IconAlertCircle size={16} />}>
+                  {fbError}
+                </Alert>
+              )}
+
               <Button
-                leftSection={<IconBrandFacebook size={16} />}
+                leftSection={fbLoading || isConnecting ? <Loader size={16} color="white" /> : <IconBrandFacebook size={16} />}
                 color="blue"
                 style={{ alignSelf: 'flex-start' }}
-                onClick={() => {
-                  // TODO: Implement Facebook OAuth flow
-                  notifications.show({
-                    title: 'Info',
-                    message: 'Funkcja w przygotowaniu - skonfiguruj Facebook App ID',
-                    color: 'blue',
-                  });
-                }}
+                onClick={handleFacebookConnect}
+                loading={connectFacebookMutation.isPending}
+                disabled={!fbLoaded || fbLoading || isConnecting}
               >
-                Połącz z Facebook
+                {!fbLoaded ? 'Ładowanie...' : 'Połącz z Facebook'}
               </Button>
+
+              <Text size="xs" c="dimmed">
+                Wymagane uprawnienia: zarządzanie wiadomościami strony, odczyt informacji o stronie.
+              </Text>
             </Stack>
           )}
         </Paper>
       </Stack>
+
+      {/* Page Selection Modal */}
+      <Modal
+        opened={showPageModal}
+        onClose={() => setShowPageModal(false)}
+        title="Wybierz stronę Facebook"
+        centered
+      >
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Wybierz stronę, którą chcesz połączyć z botem rezerwacji:
+          </Text>
+
+          <Radio.Group
+            value={selectedPageId || ''}
+            onChange={setSelectedPageId}
+          >
+            <Stack gap="sm">
+              {availablePages.map((page) => (
+                <Radio
+                  key={page.id}
+                  value={page.id}
+                  label={
+                    <div>
+                      <Text size="sm" fw={500}>{page.name}</Text>
+                      <Text size="xs" c="dimmed">{page.category}</Text>
+                    </div>
+                  }
+                />
+              ))}
+            </Stack>
+          </Radio.Group>
+
+          <Group justify="flex-end" mt="md">
+            <Button variant="light" onClick={() => setShowPageModal(false)}>
+              Anuluj
+            </Button>
+            <Button
+              onClick={handlePageSelect}
+              loading={connectFacebookMutation.isPending}
+              disabled={!selectedPageId}
+            >
+              Połącz wybraną stronę
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Container>
   );
 }

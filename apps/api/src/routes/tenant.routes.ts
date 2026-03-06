@@ -16,6 +16,7 @@ import {
   exchangeToken,
   getPageAccessToken,
   setupMessengerProfile,
+  subscribePageToWebhook,
 } from '../lib/facebook.js';
 
 const updateTenantSchema = z.object({
@@ -145,6 +146,9 @@ export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Setup Messenger profile (Get Started button, menu)
       await setupMessengerProfile(pageAccessToken);
+
+      // Subscribe page to webhook (required for Messenger events)
+      await subscribePageToWebhook(body.page_id, pageAccessToken);
 
       return {
         success: true,
