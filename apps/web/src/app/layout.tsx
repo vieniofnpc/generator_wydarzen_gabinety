@@ -12,8 +12,14 @@ import { MantineProvider, ColorSchemeScript } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Inter } from 'next/font/google';
 import { theme } from '@/lib/theme';
 import { useAppStore } from '@/lib/store';
+
+const inter = Inter({
+  subsets: ['latin', 'latin-ext'],
+  variable: '--font-inter',
+});
 
 export default function RootLayout({
   children,
@@ -35,11 +41,14 @@ export default function RootLayout({
   const colorScheme = useAppStore((state) => state.colorScheme);
 
   return (
-    <html lang="pl" suppressHydrationWarning>
+    <html lang="pl" className={inter.variable} suppressHydrationWarning>
       <head>
-        <title>SlotBot - Panel Administracyjny</title>
+        <title>SlotBot — Automatyczne rezerwacje przez Messenger dla salonów i gabinetów</title>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="description" content="SlotBot - automatyzacja rezerwacji przez Messenger" />
+        <meta
+          name="description"
+          content="SlotBot automatycznie umawia wizyty przez Facebook Messenger — mniej telefonów, zero przegapionych rezerwacji. Wypróbuj za darmo."
+        />
         <ColorSchemeScript defaultColorScheme={colorScheme} />
       </head>
       <body>

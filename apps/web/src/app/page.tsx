@@ -1,13 +1,13 @@
 'use client';
 
 // =============================================================================
-// Home Page - Redirect to dashboard or login
+// Home Page - Marketing landing page, redirects logged-in visitors to dashboard
 // =============================================================================
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Center, Loader } from '@mantine/core';
 import { createClient } from '@/lib/supabase';
+import { LandingPage } from '@/components/marketing/LandingPage';
 
 export default function HomePage() {
   const router = useRouter();
@@ -19,17 +19,11 @@ export default function HomePage() {
 
       if (session) {
         router.replace('/dashboard');
-      } else {
-        router.replace('/auth/login');
       }
     };
 
     checkAuth();
   }, [router]);
 
-  return (
-    <Center h="100vh">
-      <Loader color="slotbotGreen" size="lg" />
-    </Center>
-  );
+  return <LandingPage />;
 }
