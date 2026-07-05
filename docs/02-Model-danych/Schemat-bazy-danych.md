@@ -1,0 +1,143 @@
+---
+tags: [baza-danych, model-danych, supabase]
+---
+
+# Schemat bazy danych
+
+Baza danych: **Supabase (PostgreSQL)**. Migracje: `supabase/migrations/`. Typy TS odzwierciedlające schemat: `packages/shared/src/types/database.ts`.
+
+Zobacz też: [[Bezpieczenstwo-danych-RLS]], [[Warstwa-serwisow-i-middleware]]
+
+## Diagram relacji (uproszczony)
+
+```
+tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
+                    ├──< customers (klientki)
+                    ├──< services (zabiegi) ──< slots (terminy) ──< bookings (rezerwacje) >── customers
+                    ├──< customer_state (stan rozmowy bota, PK: tenant_id+psid)
+                    ├──< activity_log (historia akcji)
+                    └──< generated_posts (wygenerowane posty FB) >── post_templates (szablony, globalne)
+```
+
+## Tabele
+
+### `tenants` (salony)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `name` | VARCHAR(100) | Nazwa salonu |
+| `fb_page_id` | VARCHAR(50), unique gdy not null | ID połączonej strony Facebook |
+| `fb_access_token` | TEXT | Token strony FB, **szyfrowany AES-256-GCM** (patrz [[Bezpieczenstwo-danych-RLS]]) |
+| `address` | VARCHAR(500) | Adres salonu |
+| `google_maps_link` | VARCHAR(500) | Link do lokalizacji |
+| `timezone` | VARCHAR(50), default `Europe/Warsaw` | |
+| `settings` | JSONB | Ustawienia powiadomień, treści wiadomości, wyświetlania (patrz niżej) |
+| `is_test_mode` | BOOLEAN | Tryb testowy salonu |
+| `created_at` | TIMESTAMPTZ | |
+
+Struktura `settings` (typ `TenantSettings`):
+```jsonc
+{
+  "notifications": { "confirmation": true, "reminder24h": true, "reminder2h": false, "postVisit": false },
+  "copy": { "welcomeMessage": "...", "confirmationMessage": "...", "reminderMessage": "...", "cancellationMessage": "..." },
+  "display": { "showPrices": true, "maxActiveBookings": 3, "bookingHorizonDays": 30 }
+}
+```
+
+### `users` (właścicielki)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | Zgodne z ID w Supabase Auth |
+| `tenant_id` | UUID FK → tenants, UNIQUE | Jeden użytkownik na tenanta w MVP |
+| `email` | VARCHAR(255) | |
+| `created_at` | TIMESTAMPTZ | |
+
+### `customers` (klientki)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `psid` | VARCHAR(50) | Messenger Page-Scoped ID, unikalny w ramach tenanta (`UNIQUE(tenant_id, psid)`) |
+| `first_name` | VARCHAR(100) | Z profilu Messenger |
+| `phone`, `email` | nullable | Uzupełniane opcjonalnie |
+| `created_at` | TIMESTAMPTZ | |
+
+### `services` (zabiegi)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `name` | VARCHAR(100) | |
+| `duration_min` | INTEGER, CHECK 0 < x ≤ 480 | Czas trwania zabiegu |
+| `price` | DECIMAL(10,2), CHECK ≥ 0 | Cena (opcjonalna) |
+| `show_price` | BOOLEAN default true | Czy pokazywać cenę klientce |
+| `active` | BOOLEAN default true | Soft-delete: `false` = usunięty (widoczny w koszu) |
+| `deleted_at` | TIMESTAMPTZ, nullable | Trwałe usunięcie (dodane w migracji 002) — `null` = niekasowany trwale |
+| `created_at` | TIMESTAMPTZ | |
+
+### `slots` (terminy)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `service_id` | UUID FK → services | |
+| `start_time`, `end_time` | TIMESTAMPTZ, CHECK `end_time > start_time` | |
+| `status` | ENUM `FREE`/`LOCKED`/`CONFIRMED` | |
+| `locked_by_psid` | VARCHAR(50), nullable | PSID klientki trzymającej blokadę |
+| `lock_expires_at` | TIMESTAMPTZ, nullable | Blokada wygasa po 10 minutach (`SLOT_LOCK_TIMEOUT_MIN`) |
+| `created_at` | TIMESTAMPTZ | |
+
+### `bookings` (rezerwacje)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `customer_id` | UUID FK → customers | |
+| `slot_id` | UUID FK → slots | |
+| `status` | ENUM `CONFIRMED`/`CANCELLED` | |
+| `created_at`, `cancelled_at` | TIMESTAMPTZ | |
+
+### `customer_state` (stan rozmowy bota)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `psid` + `tenant_id` | PK złożony | |
+| `state` | ENUM (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]) | |
+| `selected_service_id`, `selected_slot_id` | FK nullable, `ON DELETE SET NULL` | Wybory bieżące w trakcie rozmowy |
+| `updated_at` | TIMESTAMPTZ, auto-aktualizowany triggerem | |
+
+### `activity_log` (historia akcji)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `customer_id` | UUID FK → customers, `ON DELETE SET NULL` | |
+| `action` | ENUM: `BOOKING_CREATED`, `BOOKING_CANCELLED`, `BOOKING_CANCELLED_BY_SALON`, `REMINDER_SENT`, `CUSTOMER_CREATED`, `SLOT_LOCKED`, `SLOT_UNLOCKED` | |
+| `details` | JSONB | Dane kontekstowe (np. `booking_id`, `reason`) |
+| `created_at` | TIMESTAMPTZ | |
+
+Używane też do **deduplikacji przypomnień** (sprawdzenie czy `REMINDER_SENT` z danym `booking_id` i typem `24h`/`2h` już istnieje) oraz do czyszczenia wg retencji danych (12 miesięcy, `DATA_RETENTION_MONTHS`).
+
+### `post_templates` (szablony postów, migracja 003)
+
+Globalne (nie per-tenant), seedowane w migracji: `FB_NEUTRAL_V1`, `FB_SALES_V1`, `FB_SHORT_V1`. Szczegóły struktury: [[Generator-postow-facebook]].
+
+### `generated_posts` (wygenerowane posty, migracja 003)
+
+Per-tenant, powiązane z `template_id` i `service_id`, przechowuje wyrenderowaną treść (`content`), listę `slot_ids` oraz status `draft`/`copied`.
+
+## Indeksy
+
+Kluczowe indeksy obejmują: `tenants.fb_page_id` (unique, partial), `slots(tenant_id, status)`, `slots.lock_expires_at` (partial `WHERE status = 'LOCKED'`), `bookings(tenant_id, status)`, `customers(tenant_id, psid)`, `activity_log(created_at)`. Pełna lista w `supabase/migrations/001_initial_schema.sql`.
+
+## Funkcje/triggery SQL
+
+- `update_updated_at()` — trigger aktualizujący `updated_at` na `customer_state` przy każdym UPDATE.
+- `cleanup_expired_locks()` — funkcja SQL czyszcząca wygasłe blokady slotów (odpowiednik logiki w `slot.service.ts::cleanupExpiredLocks`, wywoływanej przez [[Uruchomienie-i-wdrozenie|CRON]]).

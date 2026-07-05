@@ -1,0 +1,107 @@
+---
+tags: [bot, messenger, state-machine]
+---
+
+# Maszyna stanów i przepływ rezerwacji
+
+Bot Messenger jest **w pełni deterministyczny** — brak NLP, sterowanie wyłącznie przyciskami (quick replies / postbacki). Logika stanu: `apps/api/src/services/bot-state.service.ts`, orkiestracja: `bot-handler.service.ts`.
+
+Zobacz też: [[Integracja-Facebook-Messenger]], [[Schemat-bazy-danych]]
+
+## Stany (`CustomerState`)
+
+`NEW → WELCOME → SELECT_SERVICE → SELECT_SLOT → CONFIRMATION → BOOKED`, plus stany boczne `MANAGE_MENU`, `CANCELLED`.
+
+## Dozwolone przejścia (`VALID_STATE_TRANSITIONS`, `packages/shared/src/utils/constants.ts`)
+
+```
+NEW            → WELCOME
+WELCOME        → SELECT_SERVICE, MANAGE_MENU
+SELECT_SERVICE → SELECT_SLOT, WELCOME
+SELECT_SLOT    → CONFIRMATION, SELECT_SERVICE, WELCOME
+CONFIRMATION   → BOOKED, SELECT_SLOT, WELCOME
+BOOKED         → MANAGE_MENU, WELCOME
+MANAGE_MENU    → CANCELLED, WELCOME
+CANCELLED      → WELCOME
+```
+
+Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrzeżenie i **zwraca bieżący stan bez zmian**.
+
+> **Uwaga:** w aktualnej implementacji `bot-handler.service.ts::handleSlotSelection` po zablokowaniu slotu **od razu** wywołuje `handleConfirmBookingInternal` (auto-potwierdzenie), pomijając osobny krok interakcji w stanie `CONFIRMATION`. Stan `CONFIRMATION` jest zdefiniowany w typach/tabeli przejść, ale bieżący uproszczony flow "wybór terminu = rezerwacja" nie wykorzystuje go jako oddzielnego kroku wymagającego dodatkowego kliknięcia.
+
+## Przebieg rozmowy krok po kroku
+
+### 1. Pierwszy kontakt / powrót do menu (`GET_STARTED`, `BACK_TO_MENU`)
+
+`handleGetStarted`:
+1. Pobiera profil użytkownika z Graph API (`getUserProfile`).
+2. `upsertCustomer` — tworzy/aktualizuje rekord klientki.
+3. `resetState` → stan `WELCOME`, czyści wybory i paginację slotów.
+4. Wysyła wiadomość powitalną z quick repliami: **"📅 Zarezerwuj wizytę"** (`BOOK_START`), **"📋 Moje wizyty"** (`BOOK_MANAGE`).
+
+### 2. Start rezerwacji (`BOOK_START`)
+
+`handleBookStart`:
+1. Sprawdza limit aktywnych rezerwacji (`MAX_ACTIVE_BOOKINGS = 3`) — jeśli przekroczony, wysyła `sendMaxBookingsReached` i **nie zmienia stanu**.
+2. Pobiera aktywne zabiegi (`getServices(tenantId, true)`).
+3. Wysyła listę zabiegów jako quick replies (max 10, tytuły ucinane do 20 znaków, z ceną jeśli `showPrices` i `show_price` zabiegu włączone), payload `SERVICE_<id>`.
+4. Przejście → `SELECT_SERVICE`.
+
+### 3. Wybór zabiegu (`SERVICE_<id>`)
+
+`handleServiceSelection`:
+1. Reset paginacji slotów dla tego `psid`.
+2. `getAvailableSlots(tenantId, serviceId, limit=6)` — sloty `FREE`, w horyzoncie 30 dni.
+3. Wysyła listę terminów (numerowana, quick reply na numer 1–6, payload `SLOT_<id>`), z przyciskiem "więcej →" (`MORE_SLOTS`) jeśli jest ≥6 wyników.
+4. Przejście → `SELECT_SLOT` z zapisanym `selected_service_id`.
+
+### 4. Paginacja terminów (`MORE_SLOTS`)
+
+`handleMoreSlots` — zwiększa offset o 5 (przechowywany w pamięci procesu, `Map<psid, offset>`), pobiera kolejną stronę slotów. **Nie zmienia stanu.**
+
+### 5. Wybór terminu (`SLOT_<id>`)
+
+`handleSlotSelection`:
+1. `lockSlot` — atomowa próba zablokowania (tylko jeśli `status = 'FREE'`). Porażka → `sendSlotTaken` (ktoś inny zdążył wcześniej).
+2. Sukces → **od razu** wywołuje wewnętrzne potwierdzenie rezerwacji (patrz uwaga wyżej).
+
+### 6. Potwierdzenie rezerwacji (wewnętrzne, `handleConfirmBookingInternal`)
+
+1. Pobiera/waliduje klientkę.
+2. `createBooking` — atomowo potwierdza slot (`LOCKED→CONFIRMED`) i tworzy rekord `booking`. Błąd → `sendSlotTaken`.
+3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
+4. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
+
+Istnieje też publiczny payload `CONFIRM_BOOKING` (`handleConfirmBooking`) używający `selected_slot_id` z zapisanego stanu — zapasowa ścieżka na wypadek osobnego ekranu potwierdzenia.
+
+### 7. Zarządzanie rezerwacjami (`BOOK_MANAGE`)
+
+`handleManageBookings` — pobiera przyszłe potwierdzone rezerwacje klientki (`getCustomerBookings`), wyświetla listę z numerami (payload `CANCEL_BOOKING_<id>` na każdą pozycję). Przejście → `MANAGE_MENU`.
+
+### 8. Anulowanie przez klientkę (`CANCEL_BOOKING_<id>`)
+
+`handleCancelBooking` — weryfikuje, że rezerwacja należy do klientki (`booking.customer_id === customer.id`), anuluje (`cancelBooking` — zwalnia slot), wysyła potwierdzenie anulowania. Przejście → `CANCELLED`, następnie `clearState` → `WELCOME`.
+
+### 9. Wolny tekst
+
+`handleTextMessage` — zawsze wysyła fallback z menu (bot nie interpretuje treści wiadomości).
+
+### 10. Optin (link `m.me/...?ref=...`)
+
+`handleOptin` — obecnie traktowany identycznie jak `GET_STARTED` (parametr `ref` przygotowany pod przyszłe rozróżnianie źródeł, nieużywany).
+
+## Obsługa błędów
+
+Każdy `try/catch` na poziomie `handleMessengerEvent` przechwytuje nieoczekiwane wyjątki i wysyła `sendFallback` — bot nigdy nie powinien "zawiesić" rozmowy bez odpowiedzi.
+
+## Limity i stałe (`@slotbot/shared`)
+
+| Stała | Wartość | Znaczenie |
+|---|---|---|
+| `SLOT_LOCK_TIMEOUT_MIN` | 10 min | Czas trzymania blokady slotu |
+| `MAX_ACTIVE_BOOKINGS` | 3 | Limit jednoczesnych aktywnych rezerwacji klientki |
+| `BOOKING_HORIZON_DAYS` | 30 dni | Jak daleko w przód pokazywane są terminy |
+| `CRON_INTERVAL_MIN` | 5 min | Częstotliwość zadań cyklicznych |
+| `REMINDER_24H_MIN` / `REMINDER_2H_MIN` | 1440 / 120 min | Progi przypomnień |
+| `MAX_QUICK_REPLIES` | 13 | Limit Messengera na liczbę quick replies |
+| `MAX_QUICK_REPLY_TITLE_LENGTH` | 20 znaków | Limit długości tytułu quick reply |

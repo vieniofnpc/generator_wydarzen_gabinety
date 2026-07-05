@@ -1,0 +1,103 @@
+---
+tags: [backend, api, fastify]
+---
+
+# Endpointy API
+
+Wszystkie endpointy poza `/health`, `/webhook/*` i `/cron/*` znajdują się pod prefiksem `/api/v1`. Trasy chronione autentykacją wymagają nagłówka `Authorization: Bearer <supabase_jwt>` (patrz [[Bezpieczenstwo-danych-RLS]]).
+
+Zobacz też: [[Warstwa-serwisow-i-middleware]], [[Struktura-aplikacji-web]]
+
+Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: { code, message, details? } }`.
+
+## `/health` (bez auth)
+
+- `GET /health` — status serwera.
+
+## `/api/v1/auth` (bez auth)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/register` | Rejestracja nowej właścicielki + utworzenie tenanta. Wysyła e-mail weryfikacyjny (Supabase Auth `signUp`). |
+| POST | `/login` | Logowanie, zwraca sesję (`access_token`, `refresh_token`) + dane tenanta. |
+| POST | `/refresh` | Odświeżenie sesji na podstawie `refresh_token`. |
+| POST | `/logout` | Wylogowanie (unieważnienie tokenu). |
+| POST | `/forgot-password` | Wysyłka linku resetu hasła. Zawsze zwraca sukces (ochrona przed enumeracją e-maili). |
+
+## `/api/v1/tenant` (wymaga auth)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/` | Dane własnego tenanta (bez `fb_access_token`, z flagą `fb_connected`). |
+| PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `google_maps_link`, `is_test_mode`). |
+| PATCH | `/notifications` | Aktualizacja ustawień powiadomień (`confirmation`, `reminder24h`, `reminder2h`, `postVisit`). |
+| POST | `/facebook/connect` | Podłączenie strony FB: wymiana tokenu na długożyjący, pobranie tokenu strony, zapis (szyfrowany), konfiguracja profilu Messenger (Get Started + menu) i subskrypcja webhooka. |
+| POST | `/facebook/disconnect` | Odłączenie strony FB (czyści `fb_page_id`, `fb_access_token`). |
+
+## `/api/v1/services` (wymaga auth) — zabiegi
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?filter=active\|deleted\|all` | Lista zabiegów (domyślnie `all`; obsługuje też legacy `?active_only=true`). |
+| GET | `/:id` | Pojedynczy zabieg. |
+| POST | `/` | Utworzenie zabiegu (`name`, `duration_min` 5–480, `price?`, `show_price?`). |
+| PATCH | `/:id` | Aktualizacja zabiegu. |
+| DELETE | `/:id` | Soft-delete (`active = false`). Blokowane, jeśli istnieją przyszłe potwierdzone rezerwacje (`HAS_BOOKINGS`). |
+| POST | `/:id/restore` | Przywrócenie soft-deleted zabiegu. |
+| DELETE | `/:id/permanent` | Trwałe usunięcie (`deleted_at`), wymaga wcześniejszego soft-delete. |
+
+## `/api/v1/slots` (wymaga auth) — terminy
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?service_id&date_from&date_to&status` | Lista terminów z filtrami, z dołączonym zabiegiem. |
+| GET | `/:id` | Pojedynczy termin. |
+| POST | `/` | Utworzenie pojedynczego slotu. |
+| POST | `/bulk` | Masowe tworzenie slotów: `service_id`, `date` (YYYY-MM-DD), `start_time`/`end_time` (HH:MM), `interval_min?`. Generuje sloty co `interval_min` (domyślnie = czas trwania zabiegu). |
+| DELETE | `/:id` | Usunięcie slotu (blokowane dla statusu `CONFIRMED` — `SLOT_CONFIRMED`). |
+
+## `/api/v1/bookings` (wymaga auth) — rezerwacje
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?status&date_from&date_to&customer_id` | Lista rezerwacji z filtrami. |
+| GET | `/today` | Rezerwacje na dziś. |
+| GET | `/stats` | Statystyki (dzień/tydzień/miesiąc: liczba rezerwacji, zrealizowane, anulowane). |
+| GET | `/:id` | Pojedyncza rezerwacja. |
+| POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger z tagiem `MESSAGE_TAG`. |
+
+## `/api/v1/dashboard` (wymaga auth)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/` | Zagregowane dane: statystyki rezerwacji, dzisiejsze wizyty (posortowane wg godziny), liczba aktywnych zabiegów. |
+| GET | `/calendar?date_from&date_to` | Sloty w formacie wydarzeń kalendarza (domyślnie bieżący tydzień), z kolorem wg statusu (`CONFIRMED`=zielony, `LOCKED`=bursztynowy, `FREE`=szary). |
+
+## `/api/v1/posts` (wymaga auth) — generator postów FB
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/templates` | Aktywne szablony postów (kanał `facebook`). |
+| POST | `/generate` | Generuje/aktualizuje post na podstawie `template_id`, `service_id`, `date`, `slot_ids[]`. |
+| PATCH | `/:id/status` | Zmiana statusu posta (`draft` → `copied`, ustawia `copied_at`). |
+| GET | `/?service_id&date&status` | Lista wygenerowanych postów z filtrami. |
+
+Szczegóły logiki generowania: [[Generator-postow-facebook]].
+
+## `/webhook` (bez standardowej auth — walidacja podpisu FB)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/webhook/messenger` | Weryfikacja webhooka przez Facebook (`hub.mode`, `hub.verify_token`, `hub.challenge`). |
+| POST | `/webhook/messenger` | Odbiór zdarzeń Messenger (wiadomości, postbacki, quick reply, optin, komentarze). Wymaga poprawnego `x-hub-signature-256`. Odpowiada `EVENT_RECEIVED` natychmiast, przetwarza zdarzenia asynchronicznie. |
+
+Szczegóły: [[Integracja-Facebook-Messenger]].
+
+## `/cron` — zadania cykliczne
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| POST | `/cron/run` | Uruchamia zadania: czyszczenie wygasłych blokad, wysyłka przypomnień 24h/2h. W produkcji wymaga `Authorization: Bearer <CRON_SECRET>`. Wywoływane przez Vercel Cron co 5 minut. |
+| GET | `/cron/health` | Health check dla crona. |
+
+Szczegóły: [[Uruchomienie-i-wdrozenie]].

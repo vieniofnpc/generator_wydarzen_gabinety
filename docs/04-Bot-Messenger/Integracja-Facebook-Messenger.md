@@ -1,0 +1,77 @@
+---
+tags: [facebook, messenger, integracja, webhook]
+---
+
+# Integracja z Facebook Messenger
+
+Zobacz też: [[Maszyna-stanow-i-przeplyw-rezerwacji]], [[Bezpieczenstwo-danych-RLS]], [[API-endpointy]]
+
+## Podłączenie strony Facebook (panel administracyjny)
+
+Flow inicjowany na stronie ustawień (`apps/web/src/app/settings/page.tsx`) przez hook `useFacebookSDK` (`apps/web/src/hooks/useFacebookSDK.ts`):
+
+1. Frontend ładuje Facebook JS SDK (`connect.facebook.net/pl_PL/sdk.js`), inicjalizuje `FB.init` z `NEXT_PUBLIC_FB_APP_ID`, wersja API `v18.0`.
+2. Właścicielka klika "Połącz z Facebook" → `FB.login` z zakresem uprawnień: `pages_show_list`, `pages_manage_metadata`, `pages_messaging`.
+3. Po zalogowaniu frontend pobiera listę stron (`FB.api('/me/accounts', ...)`) — jeśli jedna strona, łączy automatycznie; jeśli więcej, pokazuje modal wyboru.
+4. Frontend wywołuje `POST /api/v1/tenant/facebook/connect` z `access_token` i `page_id`.
+5. Backend (`tenant.routes.ts`):
+   - `exchangeToken` — zamienia krótkożyjący token użytkownika na długożyjący (`lib/facebook.ts`).
+   - `getPageAccessToken` — pobiera token strony (page access token) na bazie długożyjącego tokenu użytkownika.
+   - `connectFacebookPage` — zapisuje `fb_page_id` i **zaszyfrowany** token strony (patrz [[Bezpieczenstwo-danych-RLS]]).
+   - `setupMessengerProfile` — konfiguruje przycisk "Get Started" (payload `GET_STARTED`) i persistent menu (📅 Zarezerwuj wizytę / 📋 Moje wizyty).
+   - `subscribePageToWebhook` — subskrybuje stronę na pola `messages`, `messaging_postbacks` w aplikacji FB.
+
+Odłączenie (`POST /tenant/facebook/disconnect`) czyści `fb_page_id` i token — bot przestaje odpowiadać na wiadomości tej strony.
+
+## Webhook — odbiór zdarzeń
+
+Trasa: `apps/api/src/routes/webhook.routes.ts`, prefiks `/webhook`.
+
+### Weryfikacja (`GET /webhook/messenger`)
+
+Standardowy handshake Facebooka: porównanie `hub.verify_token` z `FB_VERIFY_TOKEN`, zwrot `hub.challenge` jeśli zgodny.
+
+### Odbiór zdarzeń (`POST /webhook/messenger`)
+
+1. **Walidacja podpisu** (`middleware/webhook.ts::validateFacebookSignature`) — HMAC SHA-256 na surowym body z `FB_APP_SECRET`, nagłówek `x-hub-signature-256`.
+2. Serwer **natychmiast odpowiada `EVENT_RECEIVED`** (wymóg Facebooka — odpowiedź w rozsądnym czasie), a przetwarzanie zdarzeń dzieje się asynchronicznie po wysłaniu odpowiedzi.
+3. Iteracja po `entry[]` → `messaging[]`:
+   - **Idempotencja** — sprawdzenie/zapis `message.mid` lub `postback.mid` (albo `timestamp` jako fallback) w zbiorze przetworzonych wiadomości, żeby uniknąć podwójnego przetworzenia przy retry Facebooka.
+   - Rozpoznanie typu zdarzenia: `postback`, `message.quick_reply`, `message.text`, `optin` → wywołanie `handleMessengerEvent` z odpowiednim typem.
+4. Obsługa `entry.changes` (komentarze pod postem) — obecnie tylko logowanie, przygotowane pod funkcję automatycznej prywatnej odpowiedzi na komentarz (`lib/facebook.ts::replyToComment` istnieje, ale nie jest jeszcze podpięte do handlera).
+
+## Wysyłka wiadomości (Send API)
+
+`lib/facebook.ts::sendMessage(pageAccessToken, psid, message, isReminder?)`:
+
+- Standardowe odpowiedzi: `messaging_type: 'RESPONSE'` (dozwolone w oknie 24h od ostatniej wiadomości klientki).
+- Przypomnienia/powiadomienia salonu: `messaging_type: 'MESSAGE_TAG'` z tagiem `CONFIRMED_EVENT_UPDATE` (`FB_MESSAGE_TAG_REMINDER`) — pozwala wysyłać wiadomości **poza standardowym oknem 24h**, zgodnie z polityką Messenger Platform dla wiadomości transakcyjnych/przypomnień o wydarzeniach.
+
+Typy wiadomości obsługiwane przez `MessageContent` (`packages/shared/src/types/messenger.ts`): zwykły tekst, tekst z quick repliami (max 13, tytuł max 20 znaków — `MAX_QUICK_REPLIES`, `MAX_QUICK_REPLY_TITLE_LENGTH`), generic template (karty z przyciskami `web_url` / `postback`).
+
+## Payloady bota
+
+Format payloadów postbacków/quick reply (`BotPayload`, `parsePayload` w `packages/shared/src/types/messenger.ts`):
+
+| Payload | Znaczenie |
+|---|---|
+| `GET_STARTED` | Pierwszy kontakt / kliknięcie przycisku startowego |
+| `BOOK_START` | Rozpoczęcie rezerwacji |
+| `SERVICE_<id>` | Wybór zabiegu |
+| `SLOT_<id>` | Wybór terminu |
+| `CONFIRM_BOOKING` | Potwierdzenie rezerwacji (ścieżka zapasowa) |
+| `BOOK_MANAGE` | Przejście do "moje wizyty" |
+| `CANCEL_BOOKING_<id>` | Anulowanie konkretnej rezerwacji |
+| `MORE_SLOTS` | Kolejna strona terminów |
+| `BACK_TO_MENU` | Powrót do menu głównego |
+
+## Profil Messengera dla strony
+
+`setupMessengerProfile` ustawia dwie rzeczy przez Graph API (`/me/messenger_profile`):
+- **Get Started button** — `{ get_started: { payload: 'GET_STARTED' } }`.
+- **Persistent menu** — stały widoczny w Messengerze skrót do "📅 Zarezerwuj wizytę" i "📋 Moje wizyty".
+
+## Wersja API i konfiguracja
+
+- Wersja Graph API: `v18.0` (`FB_GRAPH_API_VERSION`, `packages/shared/src/utils/constants.ts`).
+- Zmienne środowiskowe: patrz [[Zmienne-srodowiskowe]] (`FB_APP_ID`, `FB_APP_SECRET`, `FB_VERIFY_TOKEN`, `NEXT_PUBLIC_FB_APP_ID`).
