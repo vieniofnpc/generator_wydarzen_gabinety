@@ -78,12 +78,15 @@ async function send24hReminders(): Promise<number> {
   const in24hPlus5min = new Date(in24h.getTime() + 5 * 60 * 1000);
 
   // Get bookings due in ~24h that haven't received reminder
+  // Note: the `slot` relation must use `!inner` so filtering on `slot.start_time`
+  // restricts the top-level `bookings` rows (PostgREST only applies embedded-resource
+  // filters to the parent query when the join is inner).
   const { data: bookings, error } = await supabaseAdmin
     .from('bookings')
     .select(`
       *,
       customer:customers(*),
-      slot:slots(*, service:services(*)),
+      slot:slots!inner(*, service:services(*)),
       tenant:tenants(*)
     `)
     .eq('status', 'CONFIRMED')
@@ -106,15 +109,18 @@ async function send24hReminders(): Promise<number> {
         continue;
       }
 
-      // Check if reminder was already sent (using activity_log)
+      // Check if reminder was already sent (using activity_log).
+      // Use ->> (text extraction) rather than -> (jsonb) so the comparison
+      // is against a plain string; -> compares jsonb and would require the
+      // filter value to be JSON-encoded (quoted), which supabase-js does not do here.
       const { data: existingLog } = await supabaseAdmin
         .from('activity_log')
         .select('id')
         .eq('tenant_id', tenant.id)
         .eq('action', 'REMINDER_SENT')
-        .eq('details->booking_id', booking.id)
-        .eq('details->type', '24h')
-        .single();
+        .eq('details->>booking_id', booking.id)
+        .eq('details->>type', '24h')
+        .maybeSingle();
 
       if (existingLog) {
         continue; // Already sent
@@ -161,7 +167,7 @@ async function send2hReminders(): Promise<number> {
     .select(`
       *,
       customer:customers(*),
-      slot:slots(*, service:services(*)),
+      slot:slots!inner(*, service:services(*)),
       tenant:tenants(*)
     `)
     .eq('status', 'CONFIRMED')
@@ -184,15 +190,15 @@ async function send2hReminders(): Promise<number> {
         continue;
       }
 
-      // Check if already sent
+      // Check if already sent (see note in send24hReminders on ->> vs ->)
       const { data: existingLog } = await supabaseAdmin
         .from('activity_log')
         .select('id')
         .eq('tenant_id', tenant.id)
         .eq('action', 'REMINDER_SENT')
-        .eq('details->booking_id', booking.id)
-        .eq('details->type', '2h')
-        .single();
+        .eq('details->>booking_id', booking.id)
+        .eq('details->>type', '2h')
+        .maybeSingle();
 
       if (existingLog) {
         continue;
