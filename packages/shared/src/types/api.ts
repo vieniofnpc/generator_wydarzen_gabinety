@@ -52,6 +52,7 @@ export interface RegisterRequest {
   email: string;
   password: string;
   salonName: string;
+  acceptTerms: boolean;
 }
 
 export interface AuthResponse {

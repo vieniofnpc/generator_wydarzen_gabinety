@@ -61,7 +61,8 @@ export async function getTenantByPageId(pageId: string): Promise<Tenant | null> 
 export async function createTenant(
   name: string,
   userId: string,
-  email: string
+  email: string,
+  termsAcceptedAt: string
 ): Promise<Tenant> {
   const settings: TenantSettings = DEFAULT_TENANT_SETTINGS;
 
@@ -87,6 +88,7 @@ export async function createTenant(
       id: userId,
       tenant_id: tenant.id,
       email,
+      terms_accepted_at: termsAcceptedAt,
     });
 
   if (userError) {

@@ -83,6 +83,7 @@ export interface User {
   id: string; // UUID (Supabase Auth)
   tenant_id: string; // FK → tenants
   email: string;
+  terms_accepted_at: string | null; // ISO timestamp - akceptacja Regulaminu i Polityki Prywatności
   created_at: string;
 }
 

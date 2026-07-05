@@ -52,6 +52,7 @@ Struktura `settings` (typ `TenantSettings`):
 | `id` | UUID PK | Zgodne z ID w Supabase Auth |
 | `tenant_id` | UUID FK → tenants, UNIQUE | Jeden użytkownik na tenanta w MVP |
 | `email` | VARCHAR(255) | |
+| `terms_accepted_at` | TIMESTAMPTZ, nullable | Data akceptacji Regulaminu i Polityki Prywatności (migracja 004); `null` dla kont założonych przed wprowadzeniem checkboxa zgody |
 | `created_at` | TIMESTAMPTZ | |
 
 ### `customers` (klientki)

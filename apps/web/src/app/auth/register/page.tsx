@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   Container,
   Paper,
@@ -19,6 +20,7 @@ import {
   Stack,
   Alert,
   Center,
+  Checkbox,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { IconAlertCircle, IconCheck } from '@tabler/icons-react';
@@ -36,6 +38,7 @@ export default function RegisterPage() {
       password: '',
       confirmPassword: '',
       salonName: '',
+      acceptTerms: false,
     },
     validate: {
       email: (value) => (/^\S+@\S+$/.test(value) ? null : 'Nieprawidłowy email'),
@@ -45,6 +48,8 @@ export default function RegisterPage() {
         value === values.password ? null : 'Hasła nie są identyczne',
       salonName: (value) =>
         value.length >= 2 ? null : 'Nazwa salonu jest wymagana',
+      acceptTerms: (value) =>
+        value ? null : 'Musisz zaakceptować Regulamin i Politykę Prywatności',
     },
   });
 
@@ -53,7 +58,7 @@ export default function RegisterPage() {
     setError(null);
 
     try {
-      await apiClient.register(values.email, values.password, values.salonName);
+      await apiClient.register(values.email, values.password, values.salonName, values.acceptTerms);
       setSuccess(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Błąd rejestracji');
@@ -141,6 +146,22 @@ export default function RegisterPage() {
                 placeholder="Powtórz hasło"
                 required
                 {...form.getInputProps('confirmPassword')}
+              />
+
+              <Checkbox
+                label={
+                  <Text size="sm">
+                    Akceptuję{' '}
+                    <Anchor component={Link} href="/regulamin" target="_blank">
+                      Regulamin
+                    </Anchor>{' '}
+                    oraz{' '}
+                    <Anchor component={Link} href="/polityka-prywatnosci" target="_blank">
+                      Politykę Prywatności
+                    </Anchor>
+                  </Text>
+                }
+                {...form.getInputProps('acceptTerms', { type: 'checkbox' })}
               />
 
               <Button

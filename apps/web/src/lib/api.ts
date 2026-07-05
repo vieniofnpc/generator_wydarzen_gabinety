@@ -56,10 +56,10 @@ export const apiClient = {
       body: { email, password },
     }),
 
-  register: (email: string, password: string, salonName: string) =>
+  register: (email: string, password: string, salonName: string, acceptTerms: boolean) =>
     api<{ user: any; tenant: any }>('/auth/register', {
       method: 'POST',
-      body: { email, password, salonName },
+      body: { email, password, salonName, acceptTerms },
     }),
 
   // Tenant

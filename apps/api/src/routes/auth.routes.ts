@@ -12,6 +12,9 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   salonName: z.string().min(1).max(100),
+  acceptTerms: z.boolean().refine((val) => val === true, {
+    message: 'Musisz zaakceptować Regulamin i Politykę Prywatności',
+  }),
 });
 
 const loginSchema = z.object({
@@ -69,7 +72,12 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Create tenant and link user
-      const tenant = await createTenant(body.salonName, authData.user.id, body.email);
+      const tenant = await createTenant(
+        body.salonName,
+        authData.user.id,
+        body.email,
+        new Date().toISOString()
+      );
 
       return {
         success: true,

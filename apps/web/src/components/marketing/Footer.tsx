@@ -34,8 +34,7 @@ export function Footer() {
             <Text component={Link} href="/regulamin" size="sm" c="dimmed">
               Regulamin
             </Text>
-            {/* Placeholder — polityka prywatności jeszcze nie istnieje */}
-            <Text component="a" href="#" size="sm" c="dimmed">
+            <Text component={Link} href="/polityka-prywatnosci" size="sm" c="dimmed">
               Polityka prywatności
             </Text>
           </Group>

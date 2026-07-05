@@ -33,6 +33,7 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 1. `001_initial_schema.sql` — schemat bazowy (tenants, users, customers, services, slots, bookings, customer_state, activity_log), enumy, RLS, funkcje pomocnicze.
 2. `002_add_services_deleted_at.sql` — dodanie kolumny `deleted_at` do `services` (trwałe usuwanie).
 3. `003_post_templates_and_generated_posts.sql` — tabele generatora postów + seed 3 domyślnych szablonów.
+4. `004_add_terms_acceptance.sql` — kolumna `users.terms_accepted_at` (data akceptacji Regulaminu i Polityki Prywatności przy rejestracji).
 
 Szczegóły schematu: [[Schemat-bazy-danych]].
 
