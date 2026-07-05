@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { ActionIcon, Container, Divider, Group, Stack, Text } from '@mantine/core';
 import { IconBrandFacebook, IconBrandInstagram, IconMail } from '@tabler/icons-react';
 
@@ -30,10 +31,10 @@ export function Footer() {
             © 2026 SlotBot. Wszystkie prawa zastrzeżone.
           </Text>
           <Group gap="lg">
-            {/* Placeholder — strony prawne jeszcze nie istnieją */}
-            <Text component="a" href="#" size="sm" c="dimmed">
+            <Text component={Link} href="/regulamin" size="sm" c="dimmed">
               Regulamin
             </Text>
+            {/* Placeholder — polityka prywatności jeszcze nie istnieje */}
             <Text component="a" href="#" size="sm" c="dimmed">
               Polityka prywatności
             </Text>
