@@ -246,6 +246,15 @@ export default function CalendarPage() {
                           >
                             {dayjs(booking.slot.start_time).format('HH:mm')}
                           </Text>{' '}
+                          {booking.slot.staff?.name && (
+                            <Text
+                              component="span"
+                              c="green.7"
+                              style={{ fontSize: 11 }}
+                            >
+                              {booking.slot.staff.name.split(' ')[0]} —{' '}
+                            </Text>
+                          )}
                           <Text
                             component="span"
                             c="green.8"
@@ -339,6 +348,10 @@ export default function CalendarPage() {
                 <Group gap="xs">
                   <IconScissors size={16} />
                   <Text size="sm">{selectedBooking.slot.service?.name ?? '—'}</Text>
+                </Group>
+                <Group gap="xs">
+                  <IconUser size={16} />
+                  <Text size="sm">{selectedBooking.slot.staff?.name ?? 'Bez przypisania'}</Text>
                 </Group>
                 <Badge color="green" variant="light" w="fit-content">
                   Potwierdzona

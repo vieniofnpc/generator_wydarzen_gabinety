@@ -25,7 +25,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAuth);
 
   // Get all bookings with filters
-  fastify.get('/', async (request, reply) => {
+  fastify.get('/', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const query = request.query as {
       status?: 'CONFIRMED' | 'CANCELLED';
@@ -48,7 +48,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Get today's bookings
-  fastify.get('/today', async (request, reply) => {
+  fastify.get('/today', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const bookings = await getTodayBookings(tenantId);
 
@@ -59,7 +59,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Get booking statistics
-  fastify.get('/stats', async (request, reply) => {
+  fastify.get('/stats', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const stats = await getBookingStats(tenantId);
 

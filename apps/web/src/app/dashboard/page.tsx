@@ -67,6 +67,7 @@ function BookingCard({
     id: string;
     time: string;
     service_name: string;
+    staff_name?: string | null;
     customer_name: string;
     status: string;
   };
@@ -87,6 +88,7 @@ function BookingCard({
       </Group>
       <Text size="sm" c="dimmed">
         {booking.service_name}
+        {booking.staff_name ? ` • ${booking.staff_name}` : ''}
       </Text>
       <Text size="sm" fw={500} mt="xs">
         👤 {booking.customer_name}

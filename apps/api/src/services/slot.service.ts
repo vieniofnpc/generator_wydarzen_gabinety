@@ -18,6 +18,7 @@ import type {
   BulkCreateSlotsInput,
 } from '@slotbot/shared';
 import { getService } from './service.service.js';
+import { getQualifiedStaffForService } from './staff.service.js';
 
 /**
  * Gets slots for a tenant with optional filters
@@ -26,6 +27,7 @@ export async function getSlots(
   tenantId: string,
   options: {
     serviceId?: string;
+    staffId?: string;
     dateFrom?: string;
     dateTo?: string;
     status?: 'FREE' | 'LOCKED' | 'CONFIRMED';
@@ -34,12 +36,16 @@ export async function getSlots(
 ): Promise<SlotWithService[]> {
   let query = supabaseAdmin
     .from('slots')
-    .select(options.includeService ? '*, service:services(*)' : '*')
+    .select(options.includeService ? '*, service:services(*), staff:staff(*)' : '*')
     .eq('tenant_id', tenantId)
     .order('start_time');
 
   if (options.serviceId) {
     query = query.eq('service_id', options.serviceId);
+  }
+
+  if (options.staffId) {
+    query = query.eq('staff_id', options.staffId);
   }
 
   if (options.dateFrom) {
@@ -60,22 +66,26 @@ export async function getSlots(
     throw new Error(`Failed to get slots: ${error.message}`);
   }
 
-  return data as SlotWithService[];
+  return data as unknown as SlotWithService[];
 }
 
 /**
- * Gets available (FREE) slots for booking
+ * Gets available (FREE) slots for booking.
+ * staffId: a specific staff member's slots only, or null for "no preference"
+ * (returns the earliest FREE slot across any qualified staff member, since no
+ * staff filter is applied and results are already ordered by start_time).
  */
 export async function getAvailableSlots(
   tenantId: string,
   serviceId: string,
+  staffId: string | null,
   limit = 10,
   offset = 0
 ): Promise<Slot[]> {
   const now = new Date();
   const maxDate = addDays(now, BOOKING_HORIZON_DAYS);
 
-  const { data, error } = await supabaseAdmin
+  let query = supabaseAdmin
     .from('slots')
     .select('*')
     .eq('tenant_id', tenantId)
@@ -85,6 +95,12 @@ export async function getAvailableSlots(
     .lte('start_time', maxDate.toISOString())
     .order('start_time')
     .range(offset, offset + limit - 1);
+
+  if (staffId) {
+    query = query.eq('staff_id', staffId);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     throw new Error(`Failed to get available slots: ${error.message}`);
@@ -102,7 +118,7 @@ export async function getSlot(
 ): Promise<SlotWithService | null> {
   const { data, error } = await supabaseAdmin
     .from('slots')
-    .select('*, service:services(*)')
+    .select('*, service:services(*), staff:staff(*)')
     .eq('tenant_id', tenantId)
     .eq('id', slotId)
     .single();
@@ -113,17 +129,30 @@ export async function getSlot(
 }
 
 /**
+ * Validates that a staff member is assigned to a given service; throws if not.
+ */
+async function assertStaffQualified(tenantId: string, serviceId: string, staffId: string): Promise<void> {
+  const qualified = await getQualifiedStaffForService(tenantId, serviceId);
+  if (!qualified.some((s) => s.id === staffId)) {
+    throw new Error('Staff member is not assigned to this service');
+  }
+}
+
+/**
  * Creates a single slot
  */
 export async function createSlot(
   tenantId: string,
   input: CreateSlotInput
 ): Promise<Slot> {
+  await assertStaffQualified(tenantId, input.service_id, input.staff_id);
+
   const { data, error } = await supabaseAdmin
     .from('slots')
     .insert({
       tenant_id: tenantId,
       service_id: input.service_id,
+      staff_id: input.staff_id,
       start_time: input.start_time,
       end_time: input.end_time,
       status: 'FREE',
@@ -152,9 +181,12 @@ export async function createSlotsBulk(
     throw new Error('Service not found');
   }
 
+  await assertStaffQualified(tenantId, input.service_id, input.staff_id);
+
   const slots: Array<{
     tenant_id: string;
     service_id: string;
+    staff_id: string;
     start_time: string;
     end_time: string;
     status: 'FREE';
@@ -175,6 +207,7 @@ export async function createSlotsBulk(
     slots.push({
       tenant_id: tenantId,
       service_id: input.service_id,
+      staff_id: input.staff_id,
       start_time: startTime.toISOString(),
       end_time: endTime.toISOString(),
       status: 'FREE',

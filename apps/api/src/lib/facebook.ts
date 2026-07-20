@@ -34,12 +34,12 @@ export async function sendMessage(
   });
 
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json() as { error?: { message?: string } };
     console.error('Facebook Send API error:', error);
     throw new Error(`Facebook API error: ${error.error?.message || 'Unknown error'}`);
   }
 
-  return response.json();
+  return response.json() as Promise<{ message_id: string }>;
 }
 
 /**
@@ -54,11 +54,11 @@ export async function getUserProfile(
   );
 
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json() as { error?: { message?: string } };
     throw new Error(`Failed to get user profile: ${error.error?.message}`);
   }
 
-  return response.json();
+  return response.json() as Promise<MessengerUserProfile>;
 }
 
 /**
@@ -104,11 +104,15 @@ export async function exchangeToken(shortLivedToken: string): Promise<{
   const response = await fetch(url.toString());
 
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json() as { error?: { message?: string } };
     throw new Error(`Token exchange failed: ${error.error?.message}`);
   }
 
-  return response.json();
+  return response.json() as Promise<{
+    access_token: string;
+    token_type: string;
+    expires_in?: number;
+  }>;
 }
 
 /**
@@ -123,11 +127,11 @@ export async function getPageAccessToken(
   );
 
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json() as { error?: { message?: string } };
     throw new Error(`Failed to get page access token: ${error.error?.message}`);
   }
 
-  const data = await response.json();
+  const data = await response.json() as { access_token: string };
   return data.access_token;
 }
 

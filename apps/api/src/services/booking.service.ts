@@ -4,7 +4,7 @@
 
 import { supabaseAdmin } from '../lib/supabase.js';
 import type { Booking, BookingWithDetails } from '@slotbot/shared';
-import { confirmSlot, releaseSlot, getSlot } from './slot.service.js';
+import { confirmSlot, releaseSlot } from './slot.service.js';
 import { logActivity } from './activity.service.js';
 
 /**
@@ -24,7 +24,7 @@ export async function getBookings(
     .select(`
       *,
       customer:customers(*),
-      slot:slots(*, service:services(*))
+      slot:slots(*, service:services(*), staff:staff(*))
     `)
     .eq('tenant_id', tenantId)
     .order('created_at', { ascending: false });
@@ -92,7 +92,7 @@ export async function getCustomerBookings(
     .select(`
       *,
       customer:customers(*),
-      slot:slots(*, service:services(*))
+      slot:slots(*, service:services(*), staff:staff(*))
     `)
     .eq('tenant_id', tenantId)
     .eq('customer_id', customerId)
@@ -123,7 +123,7 @@ export async function getBooking(
     .select(`
       *,
       customer:customers(*),
-      slot:slots(*, service:services(*))
+      slot:slots(*, service:services(*), staff:staff(*))
     `)
     .eq('tenant_id', tenantId)
     .eq('id', bookingId)
@@ -321,7 +321,7 @@ export async function getBookingStats(tenantId: string): Promise<{
 
   for (const booking of bookings) {
     const createdAt = new Date(booking.created_at);
-    const slotTime = booking.slot ? new Date((booking.slot as { start_time: string }).start_time) : null;
+    const slotTime = booking.slot ? new Date((booking.slot as unknown as { start_time: string }).start_time) : null;
     const isCompleted = slotTime && slotTime < now && booking.status === 'CONFIRMED';
     const isCancelled = booking.status === 'CANCELLED';
 

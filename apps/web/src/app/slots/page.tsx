@@ -50,6 +50,7 @@ dayjs.locale('pl');
 
 interface BulkSlotFormValues {
   service_id: string;
+  staff_id: string;
   date: Date | null;
   start_time: string;
   end_time: string;
@@ -59,6 +60,8 @@ interface SlotGroup {
   key: string;
   serviceName: string;
   serviceId: string;
+  staffId: string | null;
+  staffName: string | null;
   date: string;
   dateFormatted: string;
   slots: any[];
@@ -93,13 +96,17 @@ function groupSlots(slots: any[]): SlotGroup[] {
     const date = dayjs(slot.start_time).format('YYYY-MM-DD');
     const serviceName = slot.service?.name || 'Nieznany zabieg';
     const serviceId = slot.service_id;
-    const key = `${serviceId}-${date}`;
+    const staffId = slot.staff_id ?? null;
+    const staffName = slot.staff?.name ?? null;
+    const key = `${serviceId}-${staffId ?? 'none'}-${date}`;
 
     if (!groups[key]) {
       groups[key] = {
         key,
         serviceName,
         serviceId,
+        staffId,
+        staffName,
         date,
         dateFormatted: dayjs(slot.start_time).format('dddd, DD.MM.YYYY'),
         slots: [],
@@ -135,6 +142,7 @@ export default function SlotsPage() {
   const queryClient = useQueryClient();
   const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
   const [selectedService, setSelectedService] = useState<string | null>(null);
+  const [selectedStaff, setSelectedStaff] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
   // Post generation state
@@ -148,12 +156,14 @@ export default function SlotsPage() {
   const form = useForm<BulkSlotFormValues>({
     initialValues: {
       service_id: '',
+      staff_id: '',
       date: null,
       start_time: '09:00',
       end_time: '17:00',
     },
     validate: {
       service_id: (value) => (value ? null : 'Wybierz zabieg'),
+      staff_id: (value) => (value ? null : 'Wybierz pracownicę'),
       date: (value) => (value ? null : 'Wybierz datę'),
       start_time: (value) => (value ? null : 'Wprowadź godzinę rozpoczęcia'),
       end_time: (value) => (value ? null : 'Wprowadź godzinę zakończenia'),
@@ -166,12 +176,26 @@ export default function SlotsPage() {
     queryFn: () => apiClient.getServices('active'),
   });
 
+  // Fetch all active staff (for the filter bar)
+  const { data: allStaffData } = useQuery({
+    queryKey: ['staff', 'active'],
+    queryFn: () => apiClient.getStaff('active'),
+  });
+
+  // Fetch staff qualified for the currently-selected service in the bulk-create form
+  const { data: qualifiedStaffData } = useQuery({
+    queryKey: ['staff', 'active', form.values.service_id],
+    queryFn: () => apiClient.getStaff('active', form.values.service_id),
+    enabled: !!form.values.service_id,
+  });
+
   // Fetch slots with filters
   const { data: slotsData, isLoading, error } = useQuery({
-    queryKey: ['slots', selectedService, selectedDate?.toISOString()],
+    queryKey: ['slots', selectedService, selectedStaff, selectedDate?.toISOString()],
     queryFn: () =>
       apiClient.getSlots({
         service_id: selectedService || undefined,
+        staff_id: selectedStaff || undefined,
         date_from: selectedDate
           ? dayjs(selectedDate).startOf('day').toISOString()
           : undefined,
@@ -227,6 +251,7 @@ export default function SlotsPage() {
     mutationFn: (values: BulkSlotFormValues) =>
       apiClient.createSlotsBulk({
         service_id: values.service_id,
+        staff_id: values.staff_id,
         date: dayjs(values.date).format('YYYY-MM-DD'),
         start_time: values.start_time,
         end_time: values.end_time,
@@ -272,6 +297,16 @@ export default function SlotsPage() {
   const serviceOptions = servicesData?.services.map((s: any) => ({
     value: s.id,
     label: `${s.name} (${s.duration_min} min)`,
+  })) || [];
+
+  const allStaffOptions = allStaffData?.staff.map((s: any) => ({
+    value: s.id,
+    label: s.name,
+  })) || [];
+
+  const qualifiedStaffOptions = qualifiedStaffData?.staff.map((s: any) => ({
+    value: s.id,
+    label: s.name,
   })) || [];
 
   // Template options for select
@@ -395,6 +430,14 @@ export default function SlotsPage() {
               clearable
               style={{ width: 250 }}
             />
+            <Select
+              placeholder="Wszyscy pracownicy"
+              data={[{ value: '', label: 'Wszyscy pracownicy' }, ...allStaffOptions]}
+              value={selectedStaff}
+              onChange={setSelectedStaff}
+              clearable
+              style={{ width: 220 }}
+            />
             <DatePickerInput
               placeholder="Wybierz datę"
               value={selectedDate}
@@ -428,7 +471,9 @@ export default function SlotsPage() {
                   <Group justify="space-between" wrap="nowrap" pr="md">
                     <Group gap="md">
                       <div>
-                        <Text fw={600}>{group.serviceName}</Text>
+                        <Text fw={600}>
+                          {group.serviceName} — {group.staffName || 'Bez przypisania'}
+                        </Text>
                         <Text size="sm" c="dimmed">
                           {group.dateFormatted}
                         </Text>
@@ -480,6 +525,7 @@ export default function SlotsPage() {
                     <Table.Thead>
                       <Table.Tr>
                         <Table.Th>Godzina</Table.Th>
+                        <Table.Th>Pracownica</Table.Th>
                         <Table.Th>Status</Table.Th>
                         <Table.Th style={{ width: 80 }}>Akcje</Table.Th>
                       </Table.Tr>
@@ -494,6 +540,9 @@ export default function SlotsPage() {
                                 {dayjs(slot.start_time).format('HH:mm')} - {dayjs(slot.end_time).format('HH:mm')}
                               </Text>
                             </Group>
+                          </Table.Td>
+                          <Table.Td>
+                            <Text size="sm">{slot.staff?.name ?? '—'}</Text>
                           </Table.Td>
                           <Table.Td>
                             <SlotStatusBadge status={slot.status} />
@@ -539,6 +588,19 @@ export default function SlotsPage() {
               data={serviceOptions}
               required
               {...form.getInputProps('service_id')}
+              onChange={(value) => {
+                form.setFieldValue('service_id', value || '');
+                form.setFieldValue('staff_id', '');
+              }}
+            />
+
+            <Select
+              label="Pracownica"
+              placeholder={form.values.service_id ? 'Wybierz pracownicę' : 'Najpierw wybierz zabieg'}
+              data={qualifiedStaffOptions}
+              disabled={!form.values.service_id}
+              required
+              {...form.getInputProps('staff_id')}
             />
 
             <DatePickerInput

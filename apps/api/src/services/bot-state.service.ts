@@ -43,6 +43,7 @@ export async function createState(
       tenant_id: tenantId,
       state: 'NEW' as CustomerState,
       selected_service_id: null,
+      selected_staff_id: null,
       selected_slot_id: null,
     })
     .select()
@@ -76,6 +77,7 @@ export async function transitionState(
   newState: CustomerState,
   data?: {
     selectedServiceId?: string | null;
+    selectedStaffId?: string | null;
     selectedSlotId?: string | null;
   }
 ): Promise<CustomerStateRecord> {
@@ -97,6 +99,10 @@ export async function transitionState(
 
   if (data?.selectedServiceId !== undefined) {
     updateData.selected_service_id = data.selectedServiceId;
+  }
+
+  if (data?.selectedStaffId !== undefined) {
+    updateData.selected_staff_id = data.selectedStaffId;
   }
 
   if (data?.selectedSlotId !== undefined) {
@@ -166,6 +172,7 @@ export async function resetState(
     .update({
       state: 'WELCOME' as CustomerState,
       selected_service_id: null,
+      selected_staff_id: null,
       selected_slot_id: null,
       updated_at: new Date().toISOString(),
     })
@@ -190,6 +197,7 @@ export async function clearState(tenantId: string, psid: string): Promise<void> 
     .update({
       state: 'WELCOME' as CustomerState,
       selected_service_id: null,
+      selected_staff_id: null,
       selected_slot_id: null,
       updated_at: new Date().toISOString(),
     })

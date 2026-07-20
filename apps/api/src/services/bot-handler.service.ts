@@ -5,9 +5,10 @@
 
 import { getUserProfile } from '../lib/facebook.js';
 import { parsePayload, MAX_ACTIVE_BOOKINGS } from '@slotbot/shared';
-import type { Tenant, CustomerState } from '@slotbot/shared';
-import { getTenant, getTenantByPageId } from './tenant.service.js';
+import type { Tenant } from '@slotbot/shared';
+import { getTenantByPageId } from './tenant.service.js';
 import { getServices } from './service.service.js';
+import { getQualifiedStaffForService } from './staff.service.js';
 import { getAvailableSlots, lockSlot, unlockSlot, getSlot } from './slot.service.js';
 import { getCustomerByPsid, upsertCustomer } from './customer.service.js';
 import {
@@ -106,6 +107,10 @@ async function handlePayload(
       await handleServiceSelection(tenant, accessToken, psid, parsed.id!);
       break;
 
+    case 'STAFF':
+      await handleStaffSelection(tenant, accessToken, psid, parsed.id!);
+      break;
+
     case 'SLOT':
       await handleSlotSelection(tenant, accessToken, psid, parsed.id!);
       break;
@@ -176,7 +181,7 @@ async function handleBookStart(
   }
 
   // Get active services
-  const services = await getServices(tenant.id, true);
+  const services = await getServices(tenant.id, 'active');
 
   if (services.length === 0) {
     await messenger.sendFallback(accessToken, psid);
@@ -198,6 +203,10 @@ async function handleBookStart(
 
 /**
  * Handles service selection
+ * If the service has more than one qualified staff member, asks the customer
+ * to pick one. If it has 0 or 1, silently skips straight to slot selection
+ * (0 = no staff configured for this tenant, backward-compatible with the
+ * pre-staff flow; 1 = unambiguous, no point asking).
  */
 async function handleServiceSelection(
   tenant: Tenant,
@@ -205,18 +214,66 @@ async function handleServiceSelection(
   psid: string,
   serviceId: string
 ): Promise<void> {
+  const qualifiedStaff = await getQualifiedStaffForService(tenant.id, serviceId);
+
+  if (qualifiedStaff.length <= 1) {
+    const staffId = qualifiedStaff[0]?.id ?? null;
+    await proceedToSlotSelection(tenant, accessToken, psid, serviceId, staffId);
+    return;
+  }
+
+  await messenger.sendStaffSelection(accessToken, psid, qualifiedStaff);
+
+  await transitionState(tenant.id, psid, 'SELECT_STAFF', {
+    selectedServiceId: serviceId,
+    selectedSlotId: null,
+  });
+}
+
+/**
+ * Handles staff selection (only reached when a service had >1 qualified staff)
+ */
+async function handleStaffSelection(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  rawId: string
+): Promise<void> {
+  const state = await getOrCreateState(tenant.id, psid);
+  if (!state.selected_service_id) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  const staffId = rawId === 'ANY' ? null : rawId;
+  await proceedToSlotSelection(tenant, accessToken, psid, state.selected_service_id, staffId);
+}
+
+/**
+ * Shared tail of the service/staff selection flow: fetches available slots
+ * (for a specific staff member, or across all qualified staff if staffId is
+ * null) and transitions to SELECT_SLOT.
+ */
+async function proceedToSlotSelection(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  serviceId: string,
+  staffId: string | null
+): Promise<void> {
   // Reset pagination
   slotPagination.set(psid, 0);
 
   // Get available slots
-  const slots = await getAvailableSlots(tenant.id, serviceId, 6);
+  const slots = await getAvailableSlots(tenant.id, serviceId, staffId, 6);
 
   // Send slot selection
   await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
 
-  // Transition to SELECT_SLOT state with selected service
+  // Transition to SELECT_SLOT state with selected service/staff
   await transitionState(tenant.id, psid, 'SELECT_SLOT', {
     selectedServiceId: serviceId,
+    selectedStaffId: staffId,
     selectedSlotId: null,
   });
 }
@@ -395,7 +452,13 @@ async function handleMoreSlots(
   slotPagination.set(psid, newOffset);
 
   // Get next page of slots
-  const slots = await getAvailableSlots(tenant.id, state.selected_service_id, 6, newOffset);
+  const slots = await getAvailableSlots(
+    tenant.id,
+    state.selected_service_id,
+    state.selected_staff_id,
+    6,
+    newOffset
+  );
 
   await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
 }
@@ -407,7 +470,7 @@ async function handleOptin(
   tenant: Tenant,
   accessToken: string,
   psid: string,
-  ref: string
+  _ref: string
 ): Promise<void> {
   // For now, treat same as GET_STARTED
   // In the future, could use ref for tracking or specific flows
@@ -418,10 +481,10 @@ async function handleOptin(
  * Handles free text messages (fallback)
  */
 async function handleTextMessage(
-  tenant: Tenant,
+  _tenant: Tenant,
   accessToken: string,
   psid: string,
-  text: string
+  _text: string
 ): Promise<void> {
   // Always send fallback with menu buttons
   await messenger.sendFallback(accessToken, psid);

@@ -14,14 +14,14 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAuth);
 
   // Get dashboard data
-  fastify.get('/', async (request, reply) => {
+  fastify.get('/', async (request, _reply) => {
     const tenantId = getTenantId(request);
 
     // Get all dashboard data in parallel
     const [todayBookings, stats, services] = await Promise.all([
       getTodayBookings(tenantId),
       getBookingStats(tenantId),
-      getServices(tenantId, true),
+      getServices(tenantId, 'active'),
     ]);
 
     // Format today's bookings for display
@@ -30,6 +30,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
       time: formatSlotForMessenger(booking.slot.start_time),
       start_time: booking.slot.start_time,
       service_name: booking.slot.service.name,
+      staff_name: booking.slot.staff?.name ?? null,
       customer_name: booking.customer.first_name,
       status: booking.status,
     }));
@@ -50,7 +51,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Get calendar data (for week/month view)
-  fastify.get('/calendar', async (request, reply) => {
+  fastify.get('/calendar', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const query = request.query as {
       date_from?: string;
@@ -83,6 +84,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
       end: slot.end_time,
       status: slot.status,
       service_id: slot.service_id,
+      staff_id: slot.staff_id,
+      staff_name: slot.staff?.name ?? null,
       backgroundColor: slot.status === 'CONFIRMED'
         ? '#10b981' // Green for confirmed
         : slot.status === 'LOCKED'

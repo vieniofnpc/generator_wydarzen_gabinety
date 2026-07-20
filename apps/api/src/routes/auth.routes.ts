@@ -200,7 +200,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Logout
-  fastify.post('/logout', async (request, reply) => {
+  fastify.post('/logout', async (request, _reply) => {
     const authHeader = request.headers.authorization;
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.replace('Bearer ', '');

@@ -6,14 +6,16 @@ import type {
   Tenant,
   Service,
   Slot,
-  Booking,
   Customer,
+  Staff,
   BookingWithDetails,
   SlotWithService,
   CreateServiceInput,
   UpdateServiceInput,
   CreateSlotInput,
   BulkCreateSlotsInput,
+  CreateStaffInput,
+  UpdateStaffInput,
   UpdateTenantInput,
 } from './database.js';
 
@@ -96,6 +98,7 @@ export interface UpdateServiceRequest extends UpdateServiceInput {}
 
 export interface GetSlotsQuery {
   service_id?: string;
+  staff_id?: string;
   date_from?: string;
   date_to?: string;
   status?: 'FREE' | 'LOCKED' | 'CONFIRMED';
@@ -112,6 +115,26 @@ export interface BulkCreateSlotsRequest extends BulkCreateSlotsInput {}
 export interface BulkCreateSlotsResponse {
   created: number;
   slots: Slot[];
+}
+
+// -----------------------------------------------------------------------------
+// Staff Endpoints
+// -----------------------------------------------------------------------------
+
+export interface GetStaffResponse {
+  staff: Staff[];
+}
+
+export interface CreateStaffRequest extends CreateStaffInput {}
+
+export interface UpdateStaffRequest extends UpdateStaffInput {}
+
+export interface GetStaffServicesResponse {
+  service_ids: string[];
+}
+
+export interface UpdateStaffServicesRequest {
+  service_ids: string[];
 }
 
 // -----------------------------------------------------------------------------
@@ -168,6 +191,7 @@ export interface TodayBooking {
   id: string;
   time: string;
   service_name: string;
+  staff_name: string | null;
   customer_name: string;
   status: 'CONFIRMED' | 'CANCELLED';
 }

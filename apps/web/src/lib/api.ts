@@ -103,21 +103,56 @@ export const apiClient = {
   permanentDeleteService: (id: string) =>
     api<{ permanentlyDeleted: boolean }>(`/services/${id}/permanent`, { method: 'DELETE' }),
 
+  // Staff
+  getStaff: (filter: 'active' | 'deleted' | 'all' = 'all', serviceId?: string) => {
+    const searchParams = new URLSearchParams({ filter });
+    if (serviceId) searchParams.set('service_id', serviceId);
+    return api<{ staff: any[] }>(`/staff?${searchParams}`);
+  },
+
+  getStaffMember: (id: string) => api<{ staff: any }>(`/staff/${id}`),
+
+  createStaff: (data: { name: string }) =>
+    api<{ staff: any }>('/staff', { method: 'POST', body: data }),
+
+  updateStaff: (id: string, data: Record<string, unknown>) =>
+    api<{ staff: any }>(`/staff/${id}`, { method: 'PATCH', body: data }),
+
+  deleteStaff: (id: string) =>
+    api<{ deleted: boolean }>(`/staff/${id}`, { method: 'DELETE' }),
+
+  restoreStaff: (id: string) =>
+    api<{ staff: any }>(`/staff/${id}/restore`, { method: 'POST' }),
+
+  permanentDeleteStaff: (id: string) =>
+    api<{ permanentlyDeleted: boolean }>(`/staff/${id}/permanent`, { method: 'DELETE' }),
+
+  getStaffServices: (id: string) =>
+    api<{ service_ids: string[] }>(`/staff/${id}/services`),
+
+  updateStaffServices: (id: string, serviceIds: string[]) =>
+    api<{ service_ids: string[] }>(`/staff/${id}/services`, {
+      method: 'PATCH',
+      body: { service_ids: serviceIds },
+    }),
+
   // Slots
-  getSlots: (params?: { service_id?: string; date_from?: string; date_to?: string; status?: string }) => {
+  getSlots: (params?: { service_id?: string; staff_id?: string; date_from?: string; date_to?: string; status?: string }) => {
     const searchParams = new URLSearchParams();
     if (params?.service_id) searchParams.set('service_id', params.service_id);
+    if (params?.staff_id) searchParams.set('staff_id', params.staff_id);
     if (params?.date_from) searchParams.set('date_from', params.date_from);
     if (params?.date_to) searchParams.set('date_to', params.date_to);
     if (params?.status) searchParams.set('status', params.status);
     return api<{ slots: any[] }>(`/slots?${searchParams}`);
   },
 
-  createSlot: (data: { service_id: string; start_time: string; end_time: string }) =>
+  createSlot: (data: { service_id: string; staff_id: string; start_time: string; end_time: string }) =>
     api<{ slot: any }>('/slots', { method: 'POST', body: data }),
 
   createSlotsBulk: (data: {
     service_id: string;
+    staff_id: string;
     date: string;
     start_time: string;
     end_time: string;

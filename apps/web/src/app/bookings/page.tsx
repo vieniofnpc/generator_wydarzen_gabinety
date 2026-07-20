@@ -155,6 +155,7 @@ export default function BookingsPage() {
                   <Table.Th>Data i godzina</Table.Th>
                   <Table.Th>Klientka</Table.Th>
                   <Table.Th>Zabieg</Table.Th>
+                  <Table.Th>Pracownica</Table.Th>
                   <Table.Th>Status</Table.Th>
                   <Table.Th style={{ width: 80 }}>Akcje</Table.Th>
                 </Table.Tr>
@@ -175,6 +176,7 @@ export default function BookingsPage() {
                       </Group>
                     </Table.Td>
                     <Table.Td>{booking.slot.service?.name || '-'}</Table.Td>
+                    <Table.Td>{booking.slot.staff?.name || '—'}</Table.Td>
                     <Table.Td>
                       <BookingStatusBadge status={booking.status} />
                     </Table.Td>

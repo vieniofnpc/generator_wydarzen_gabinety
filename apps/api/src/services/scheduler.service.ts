@@ -5,9 +5,8 @@
 
 import { supabaseAdmin } from '../lib/supabase.js';
 import { cleanupExpiredLocks } from './slot.service.js';
-import { getTenant } from './tenant.service.js';
-import { sendReminder, sendLockExpired } from './bot-messenger.service.js';
-import type { BookingWithDetails, Slot } from '@slotbot/shared';
+import { sendReminder } from './bot-messenger.service.js';
+import type { BookingWithDetails } from '@slotbot/shared';
 
 /**
  * Main scheduler function - called by CRON every 5 minutes
@@ -49,23 +48,14 @@ export async function runScheduledTasks(): Promise<{
 
 /**
  * Sends notifications to users whose locks expired
+ *
+ * Not implemented: cleanupExpiredLocks() already clears locked_by_psid once a
+ * lock expires, so there's no reliable way to query "recently expired locks"
+ * here without tracking expirations separately (e.g. via activity_log). For
+ * now, we rely on lock cleanup and the state machine to handle this implicitly.
  */
 async function sendExpiredLockNotifications(): Promise<void> {
-  // Get recently expired locks (within last 10 minutes)
-  const tenMinutesAgo = new Date();
-  tenMinutesAgo.setMinutes(tenMinutesAgo.getMinutes() - 10);
-
-  // We track this in activity_log to avoid duplicate notifications
-  const { data: slots } = await supabaseAdmin
-    .from('slots')
-    .select('*, tenant:tenants(*)')
-    .eq('status', 'FREE')
-    .not('locked_by_psid', 'is', null)
-    .gte('lock_expires_at', tenMinutesAgo.toISOString());
-
-  // Note: This query won't work as expected because we cleared locked_by_psid
-  // In a real implementation, you'd track this differently
-  // For now, we rely on the lock cleanup and state machine to handle this
+  // Intentional no-op for now — see doc comment above.
 }
 
 /**

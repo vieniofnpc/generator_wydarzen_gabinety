@@ -15,6 +15,7 @@ export type CustomerState =
   | 'NEW'
   | 'WELCOME'
   | 'SELECT_SERVICE'
+  | 'SELECT_STAFF'
   | 'SELECT_SLOT'
   | 'CONFIRMATION'
   | 'BOOKED'
@@ -116,11 +117,29 @@ export interface Slot {
   id: string; // UUID
   tenant_id: string; // FK → tenants
   service_id: string; // FK → services
+  staff_id: string | null; // FK → staff; null = brak przypisania (sprzed funkcji wielu pracowników)
   start_time: string; // ISO timestamp
   end_time: string; // ISO timestamp
   status: SlotStatus;
   locked_by_psid: string | null;
   lock_expires_at: string | null;
+  created_at: string;
+}
+
+// Table: staff (pracownicy salonu)
+export interface Staff {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  name: string;
+  active: boolean;
+  deleted_at: string | null; // ISO timestamp - null means not permanently deleted
+  created_at: string;
+}
+
+// Table: staff_services (przypisanie pracownika do zabiegów, które może wykonywać)
+export interface StaffService {
+  staff_id: string; // FK → staff
+  service_id: string; // FK → services
   created_at: string;
 }
 
@@ -141,6 +160,7 @@ export interface CustomerStateRecord {
   tenant_id: string; // FK → tenants
   state: CustomerState;
   selected_service_id: string | null;
+  selected_staff_id: string | null;
   selected_slot_id: string | null;
   updated_at: string;
 }
@@ -161,6 +181,7 @@ export interface ActivityLog {
 
 export interface SlotWithService extends Slot {
   service: Service;
+  staff?: Staff | null;
 }
 
 export interface BookingWithDetails extends Booking {
@@ -200,23 +221,34 @@ export interface CreateServiceInput {
 export interface UpdateServiceInput {
   name?: string;
   duration_min?: number;
-  price?: number;
+  price?: number | null;
   show_price?: boolean;
   active?: boolean;
 }
 
 export interface CreateSlotInput {
   service_id: string;
+  staff_id: string;
   start_time: string;
   end_time: string;
 }
 
 export interface BulkCreateSlotsInput {
   service_id: string;
+  staff_id: string;
   date: string; // YYYY-MM-DD
   start_time: string; // HH:MM
   end_time: string; // HH:MM
-  interval_min: number; // np. 30
+  interval_min?: number; // np. 30; defaults to the service's duration_min
+}
+
+export interface CreateStaffInput {
+  name: string;
+}
+
+export interface UpdateStaffInput {
+  name?: string;
+  active?: boolean;
 }
 
 export interface CreateBookingInput {
@@ -243,13 +275,20 @@ export type PostChannel = 'facebook';
 export interface PostTemplateStructure {
   header: string;
   date_line: string;
-  slots_block: {
-    type: 'list';
-    prefix: string;
-    item: string;
-    max_items: number;
-    overflow: string;
-  };
+  slots_block:
+    | {
+        type: 'list';
+        prefix: string;
+        item: string;
+        max_items: number;
+        overflow: string;
+      }
+    | {
+        type: 'inline';
+        prefix: string;
+        separator?: string;
+        overflow: string;
+      };
   cta: string;
   emotion_line?: string; // Optional emotional line for sales style
 }

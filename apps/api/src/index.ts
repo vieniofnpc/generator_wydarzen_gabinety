@@ -13,6 +13,7 @@ import { env, isDev } from './config/env.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { tenantRoutes } from './routes/tenant.routes.js';
 import { servicesRoutes } from './routes/services.routes.js';
+import { staffRoutes } from './routes/staff.routes.js';
 import { slotsRoutes } from './routes/slots.routes.js';
 import { bookingsRoutes } from './routes/bookings.routes.js';
 import { dashboardRoutes } from './routes/dashboard.routes.js';
@@ -99,6 +100,7 @@ async function registerRoutes() {
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(tenantRoutes, { prefix: '/tenant' });
       await api.register(servicesRoutes, { prefix: '/services' });
+      await api.register(staffRoutes, { prefix: '/staff' });
       await api.register(slotsRoutes, { prefix: '/slots' });
       await api.register(bookingsRoutes, { prefix: '/bookings' });
       await api.register(dashboardRoutes, { prefix: '/dashboard' });
@@ -115,7 +117,7 @@ async function registerRoutes() {
 }
 
 // Error handler
-fastify.setErrorHandler((error, request, reply) => {
+fastify.setErrorHandler((error, _request, reply) => {
   fastify.log.error(error);
 
   // Don't expose internal errors in production

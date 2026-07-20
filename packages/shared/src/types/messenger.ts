@@ -78,6 +78,7 @@ export interface CommentValue {
 export type BotPayload =
   | 'BOOK_START'
   | `SERVICE_${string}`
+  | `STAFF_${string}` // id is a staff UUID, or the literal 'ANY' for "no preference"
   | `SLOT_${string}`
   | 'CONFIRM_BOOKING'
   | 'BOOK_MANAGE'
@@ -92,6 +93,9 @@ export function parsePayload(payload: string): {
 } {
   if (payload.startsWith('SERVICE_')) {
     return { type: 'SERVICE', id: payload.replace('SERVICE_', '') };
+  }
+  if (payload.startsWith('STAFF_')) {
+    return { type: 'STAFF', id: payload.replace('STAFF_', '') };
   }
   if (payload.startsWith('SLOT_')) {
     return { type: 'SLOT', id: payload.replace('SLOT_', '') };

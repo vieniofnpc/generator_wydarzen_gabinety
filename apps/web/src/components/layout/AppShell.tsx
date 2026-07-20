@@ -31,6 +31,7 @@ import {
   IconMoon,
   IconLogout,
   IconBrandFacebook,
+  IconUsers,
 } from '@tabler/icons-react';
 import { createClient } from '@/lib/supabase';
 import { useAppStore } from '@/lib/store';
@@ -46,6 +47,7 @@ const navItems: NavItem[] = [
   { label: 'Kalendarz', href: '/dashboard/calendar', icon: IconCalendar },
   { label: 'Wizyty', href: '/bookings', icon: IconClock },
   { label: 'Zabiegi', href: '/services', icon: IconScissors },
+  { label: 'Pracownicy', href: '/staff', icon: IconUsers },
   { label: 'Terminy', href: '/slots', icon: IconCalendar },
   { label: 'Ustawienia', href: '/settings', icon: IconSettings },
 ];

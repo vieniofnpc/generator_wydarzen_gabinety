@@ -36,7 +36,7 @@ export const servicesRoutes: FastifyPluginAsync = async (fastify) => {
 
   // Get all services
   // Query params: filter=active|deleted|all (default: all)
-  fastify.get('/', async (request, reply) => {
+  fastify.get('/', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const query = request.query as { filter?: 'active' | 'deleted' | 'all'; active_only?: string };
 

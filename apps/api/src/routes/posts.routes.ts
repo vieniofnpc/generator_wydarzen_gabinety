@@ -29,7 +29,7 @@ export const postsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAuth);
 
   // Get all active post templates
-  fastify.get('/templates', async (request, reply) => {
+  fastify.get('/templates', async (_request, _reply) => {
     const templates = await getPostTemplates();
 
     return {
@@ -112,7 +112,7 @@ export const postsRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Get generated posts (with optional filters)
-  fastify.get('/', async (request, reply) => {
+  fastify.get('/', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const query = request.query as {
       service_id?: string;

@@ -16,12 +16,14 @@ import { isValidDateFormat, isValidTimeFormat } from '@slotbot/shared';
 
 const createSlotSchema = z.object({
   service_id: z.string().uuid(),
+  staff_id: z.string().uuid(),
   start_time: z.string().datetime(),
   end_time: z.string().datetime(),
 });
 
 const bulkCreateSchema = z.object({
   service_id: z.string().uuid(),
+  staff_id: z.string().uuid(),
   date: z.string().refine(isValidDateFormat, 'Invalid date format (YYYY-MM-DD)'),
   start_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)'),
   end_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)'),
@@ -33,10 +35,11 @@ export const slotsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAuth);
 
   // Get slots with filters
-  fastify.get('/', async (request, reply) => {
+  fastify.get('/', async (request, _reply) => {
     const tenantId = getTenantId(request);
     const query = request.query as {
       service_id?: string;
+      staff_id?: string;
       date_from?: string;
       date_to?: string;
       status?: 'FREE' | 'LOCKED' | 'CONFIRMED';
@@ -44,6 +47,7 @@ export const slotsRoutes: FastifyPluginAsync = async (fastify) => {
 
     const slots = await getSlots(tenantId, {
       serviceId: query.service_id,
+      staffId: query.staff_id,
       dateFrom: query.date_from,
       dateTo: query.date_to,
       status: query.status,
@@ -99,6 +103,12 @@ export const slotsRoutes: FastifyPluginAsync = async (fastify) => {
           },
         });
       }
+      if (error instanceof Error && error.message.includes('not assigned to this service')) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'STAFF_NOT_QUALIFIED', message: error.message },
+        });
+      }
       throw error;
     }
   });
@@ -133,6 +143,12 @@ export const slotsRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.status(404).send({
           success: false,
           error: { code: 'NOT_FOUND', message: 'Service not found' },
+        });
+      }
+      if (error instanceof Error && error.message.includes('not assigned to this service')) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'STAFF_NOT_QUALIFIED', message: error.message },
         });
       }
       throw error;

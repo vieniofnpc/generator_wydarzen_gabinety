@@ -35,11 +35,11 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Webhook events (POST from Facebook)
+  // Raw body (needed for signature validation in validateFacebookSignature) is
+  // captured globally by the custom content-type parser in index.ts, not via
+  // route config.
   fastify.post('/messenger', {
     preHandler: validateFacebookSignature,
-    config: {
-      rawBody: true, // Enable raw body for signature validation
-    },
   }, async (request, reply) => {
     console.log('[WEBHOOK] POST /messenger received');
     console.log('[WEBHOOK] Body:', JSON.stringify(request.body, null, 2));

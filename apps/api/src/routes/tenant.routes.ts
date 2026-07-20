@@ -181,7 +181,7 @@ export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   // Disconnect Facebook Page
-  fastify.post('/facebook/disconnect', async (request, reply) => {
+  fastify.post('/facebook/disconnect', async (request, _reply) => {
     const tenantId = getTenantId(request);
 
     await disconnectFacebookPage(tenantId);

@@ -3,7 +3,7 @@
 // Handles sending formatted messages to Messenger
 // =============================================================================
 
-import { sendMessage, getUserProfile } from '../lib/facebook.js';
+import { sendMessage } from '../lib/facebook.js';
 import {
   formatSlotForMessenger,
   generateGoogleCalendarUrl,
@@ -14,6 +14,7 @@ import type {
   QuickReply,
   Service,
   Slot,
+  Staff,
   BookingWithDetails,
   Tenant,
 } from '@slotbot/shared';
@@ -79,6 +80,47 @@ export async function sendServiceSelection(
 
   const message: MessageContent = {
     text: 'Wybierz zabieg: 💅',
+    quick_replies: quickReplies,
+  };
+
+  await sendMessage(accessToken, psid, message);
+}
+
+/**
+ * Sends staff selection message (only used when a service has more than
+ * one qualified staff member — otherwise the step is silently skipped)
+ */
+export async function sendStaffSelection(
+  accessToken: string,
+  psid: string,
+  staff: Staff[]
+): Promise<void> {
+  const quickReplies: QuickReply[] = staff.slice(0, 9).map((s) => {
+    let title = s.name;
+    if (title.length > 20) {
+      title = title.substring(0, 17) + '...';
+    }
+    return {
+      content_type: 'text',
+      title,
+      payload: `STAFF_${s.id}`,
+    };
+  });
+
+  quickReplies.push({
+    content_type: 'text',
+    title: 'Nie mam preferencji',
+    payload: 'STAFF_ANY',
+  });
+
+  quickReplies.push({
+    content_type: 'text',
+    title: '◀️ Wróć',
+    payload: 'BOOK_START',
+  });
+
+  const message: MessageContent = {
+    text: 'Kto ma wykonać zabieg? 💇‍♀️',
     quick_replies: quickReplies,
   };
 
@@ -396,7 +438,7 @@ export async function sendSalonCancellation(
   accessToken: string,
   psid: string,
   booking: BookingWithDetails,
-  tenant: Tenant,
+  _tenant: Tenant,
   reason?: string
 ): Promise<void> {
   let text = `Cześć ${booking.customer.first_name}!\n\n` +
