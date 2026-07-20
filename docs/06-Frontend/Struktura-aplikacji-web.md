@@ -16,19 +16,20 @@ Zobacz też: [[Stack-technologiczny-i-struktura-repo]], [[API-endpointy]]
 | `/auth/login` | `auth/login/page.tsx` | Logowanie. |
 | `/auth/register` | `auth/register/page.tsx` | Rejestracja (właścicielka + tenant). |
 | `/auth/callback` | `auth/callback/page.tsx` | Callback po weryfikacji e-mail / OAuth Supabase. |
-| `/dashboard` | `dashboard/page.tsx` | Panel główny — statystyki, dzisiejsze wizyty. |
-| `/dashboard/calendar` | `dashboard/calendar/page.tsx` | Widok kalendarza (`react-big-calendar`) — sloty jako wydarzenia. |
-| `/bookings` | `bookings/page.tsx` | Lista rezerwacji z filtrami i anulowaniem. |
+| `/dashboard` | `dashboard/page.tsx` | Panel główny — statystyki, dzisiejsze wizyty (od 2026-07-20 z etykietą pracownicy przy każdej wizycie). |
+| `/dashboard/calendar` | `dashboard/calendar/page.tsx` | Własny (nie biblioteczny) miesięczny widok kalendarza na CSS grid — sloty jako wydarzenia; od 2026-07-20 chip wizyty i modal szczegółów pokazują imię pracownicy. Płaski widok bez kolumn/swimlane'ów per pracownica (świadomie odłożone na później). |
+| `/bookings` | `bookings/page.tsx` | Lista rezerwacji z filtrami i anulowaniem; od 2026-07-20 z kolumną "Pracownica". |
 | `/services` | `services/page.tsx` | Katalog zabiegów (CRUD, soft-delete/restore). |
-| `/slots` | `slots/page.tsx` | Zarządzanie terminami (pojedyncze i masowe tworzenie). |
+| `/staff` | `staff/page.tsx` | **(2026-07-20)** Zarządzanie pracownicami — CRUD (analogiczny do `/services`) + modal "Zarządzaj zabiegami" do przypisywania usług danej pracownicy (`staff_services`). |
+| `/slots` | `slots/page.tsx` | Zarządzanie terminami (pojedyncze i masowe tworzenie), od 2026-07-20 z wymaganym wyborem pracownicy (filtrowanym do kwalifikowanych dla wybranej usługi) oraz filtrem/kolumną pracownicy. |
 | `/settings` | `settings/page.tsx` | Dane salonu, powiadomienia, integracja z Facebook. |
 
-Każda sekcja panelu (`bookings`, `services`, `slots`, `settings`) ma własny `layout.tsx` osadzający `AppShellLayout`.
+Każda sekcja panelu (`bookings`, `services`, `staff`, `slots`, `settings`) ma własny `layout.tsx` osadzający `AppShellLayout`.
 
 ## Layout panelu — `components/layout/AppShell.tsx`
 
 - Nagłówek z logo, przełącznikiem motywu (jasny/ciemny, Mantine `useMantineColorScheme`) i menu użytkownika (ustawienia, wylogowanie).
-- Boczna nawigacja (`navItems`): Dashboard, Kalendarz, Wizyty, Zabiegi, Terminy, Ustawienia — z ikonami `@tabler/icons-react`.
+- Boczna nawigacja (`navItems`): Dashboard, Kalendarz, Wizyty, Zabiegi, Pracownicy, Terminy, Ustawienia — z ikonami `@tabler/icons-react`.
 - Responsywność: burger menu na mobile (`useDisclosure`, `useMediaQuery`), automatyczne zamykanie sidebaru po nawigacji.
 - Wskaźnik statusu połączenia z Facebookiem w stopce sidebaru (`tenant.fb_connected`).
 
@@ -48,7 +49,7 @@ Każda strona pobiera dane przez `useQuery`/`useMutation` z `@tanstack/react-que
 ## Klient API — `lib/api.ts`
 
 - Funkcja bazowa `api<T>(endpoint, options)` — dokłada JWT z sesji Supabase (`supabase.auth.getSession()`) jako `Authorization: Bearer`, uderza w `NEXT_PUBLIC_API_URL + /api/v1<endpoint>`.
-- `apiClient` — typowany fasadowy obiekt z metodami dla każdego zasobu (auth, tenant, services, slots, bookings, dashboard, posts) — mapuje 1:1 na endpointy opisane w [[API-endpointy]].
+- `apiClient` — typowany fasadowy obiekt z metodami dla każdego zasobu (auth, tenant, services, staff, slots, bookings, dashboard, posts) — mapuje 1:1 na endpointy opisane w [[API-endpointy]].
 - Błędy: jeśli `response.ok` jest `false`, rzuca `Error` z komunikatem z `error.message` odpowiedzi API.
 
 ## Autentykacja po stronie frontendu

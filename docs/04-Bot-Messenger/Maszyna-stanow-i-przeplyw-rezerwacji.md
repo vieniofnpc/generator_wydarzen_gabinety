@@ -10,15 +10,18 @@ Zobacz też: [[Integracja-Facebook-Messenger]], [[Schemat-bazy-danych]]
 
 ## Stany (`CustomerState`)
 
-`NEW → WELCOME → SELECT_SERVICE → SELECT_SLOT → CONFIRMATION → BOOKED`, plus stany boczne `MANAGE_MENU`, `CANCELLED`.
+`NEW → WELCOME → SELECT_SERVICE → [SELECT_STAFF] → SELECT_SLOT → CONFIRMATION → BOOKED`, plus stany boczne `MANAGE_MENU`, `CANCELLED`.
+
+`SELECT_STAFF` (dodany w migracji 006, 2026-07-20) jest **opcjonalny** — patrz krok 3a niżej. Gdy zabieg ma ≤1 kwalifikowaną pracownicę, bot pomija go i przechodzi bezpośrednio `SELECT_SERVICE → SELECT_SLOT`.
 
 ## Dozwolone przejścia (`VALID_STATE_TRANSITIONS`, `packages/shared/src/utils/constants.ts`)
 
 ```
 NEW            → WELCOME
 WELCOME        → SELECT_SERVICE, MANAGE_MENU
-SELECT_SERVICE → SELECT_SLOT, WELCOME
-SELECT_SLOT    → CONFIRMATION, SELECT_SERVICE, WELCOME
+SELECT_SERVICE → SELECT_STAFF, SELECT_SLOT, WELCOME
+SELECT_STAFF   → SELECT_SLOT, SELECT_SERVICE, WELCOME
+SELECT_SLOT    → CONFIRMATION, SELECT_SERVICE, SELECT_STAFF, WELCOME
 CONFIRMATION   → BOOKED, SELECT_SLOT, WELCOME
 BOOKED         → MANAGE_MENU, WELCOME
 MANAGE_MENU    → CANCELLED, WELCOME
@@ -43,21 +46,29 @@ Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrze�
 
 `handleBookStart`:
 1. Sprawdza limit aktywnych rezerwacji (`MAX_ACTIVE_BOOKINGS = 3`) — jeśli przekroczony, wysyła `sendMaxBookingsReached` i **nie zmienia stanu**.
-2. Pobiera aktywne zabiegi (`getServices(tenantId, true)`).
+2. Pobiera aktywne zabiegi (`getServices(tenantId, 'active')`).
 3. Wysyła listę zabiegów jako quick replies (max 10, tytuły ucinane do 20 znaków, z ceną jeśli `showPrices` i `show_price` zabiegu włączone), payload `SERVICE_<id>`.
 4. Przejście → `SELECT_SERVICE`.
 
 ### 3. Wybór zabiegu (`SERVICE_<id>`)
 
-`handleServiceSelection`:
+`handleServiceSelection` (od 2026-07-20 rozgałęzia się wg liczby kwalifikowanych pracownic dla wybranej usługi, `getQualifiedStaffForService`):
+- **≤1 kwalifikowana pracownica** (0 = zabieg bez skonfigurowanych pracownic, pełna kompatybilność wsteczna; 1 = wybór jednoznaczny) → **pomija krok wyboru pracownicy** i przechodzi wprost do wysyłki terminów (patrz `proceedToSlotSelection` niżej), z `staffId` = `null` lub jedyną pasującą pracownicą.
+- **>1 kwalifikowana pracownica** → wysyła `sendStaffSelection` (quick replies z imionami pracownic + zawsze "Nie mam preferencji" → `STAFF_ANY` + "◀️ Wróć" → `BOOK_START`), przejście → `SELECT_STAFF` z zapisanym `selected_service_id`.
+
+### 3a. Wybór pracownicy (`STAFF_<id>` lub `STAFF_ANY`) — krok opcjonalny
+
+`handleStaffSelection` — payload `STAFF_ANY` mapowany jest na `staffId = null` ("brak preferencji"), payload `STAFF_<uuid>` na konkretną pracownicę. Oba przypadki wołają wspólną funkcję `proceedToSlotSelection`.
+
+`proceedToSlotSelection(serviceId, staffId)` (współdzielona z "cichą" ścieżką pomijania w kroku 3):
 1. Reset paginacji slotów dla tego `psid`.
-2. `getAvailableSlots(tenantId, serviceId, limit=6)` — sloty `FREE`, w horyzoncie 30 dni.
+2. `getAvailableSlots(tenantId, serviceId, staffId, limit=6)` — sloty `FREE`, w horyzoncie 30 dni. Gdy `staffId` jest `null`, **brak filtra po pracowniku** — zwracany jest najwcześniejszy wolny slot niezależnie od tego, kto go wykonuje (implementacja "braku preferencji" nie wymaga dodatkowej logiki rankingu, bo wynik jest już sortowany po `start_time`).
 3. Wysyła listę terminów (numerowana, quick reply na numer 1–6, payload `SLOT_<id>`), z przyciskiem "więcej →" (`MORE_SLOTS`) jeśli jest ≥6 wyników.
-4. Przejście → `SELECT_SLOT` z zapisanym `selected_service_id`.
+4. Przejście → `SELECT_SLOT` z zapisanymi `selected_service_id` i `selected_staff_id`.
 
 ### 4. Paginacja terminów (`MORE_SLOTS`)
 
-`handleMoreSlots` — zwiększa offset o 5 (przechowywany w pamięci procesu, `Map<psid, offset>`), pobiera kolejną stronę slotów. **Nie zmienia stanu.**
+`handleMoreSlots` — zwiększa offset o 5 (przechowywany w pamięci procesu, `Map<psid, offset>`), pobiera kolejną stronę slotów **dla zapamiętanej pary `selected_service_id`/`selected_staff_id`**. **Nie zmienia stanu.**
 
 ### 5. Wybór terminu (`SLOT_<id>`)
 

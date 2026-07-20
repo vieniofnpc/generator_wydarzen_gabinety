@@ -13,11 +13,16 @@ Zobacz też: [[Bezpieczenstwo-danych-RLS]], [[Warstwa-serwisow-i-middleware]]
 ```
 tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
                     ├──< customers (klientki)
+                    ├──< staff (pracownicy) ──< staff_services >── services
                     ├──< services (zabiegi) ──< slots (terminy) ──< bookings (rezerwacje) >── customers
-                    ├──< customer_state (stan rozmowy bota, PK: tenant_id+psid)
+                    │                              ▲
+                    │                              └── staff (przypisanie pracownika do slotu, nullable)
+                    ├──< customer_state (stan rozmowy bota, PK: tenant_id+psid) ── staff (wybrany pracownik, nullable)
                     ├──< activity_log (historia akcji)
                     └──< generated_posts (wygenerowane posty FB) >── post_templates (szablony, globalne)
 ```
+
+> **Multi-pracownik (migracje 005/006, 2026-07-20):** dodano opcjonalną koncepcję pracownika salonu. Slot może (ale nie musi) być przypisany do konkretnego `staff`; klientka wybiera pracownicę w Messengerze tylko gdy usługę wykonuje więcej niż jedna osoba (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]). Pełna kompatybilność wsteczna — salony bez skonfigurowanych pracowników działają jak dotychczas.
 
 ## Tabele
 
@@ -87,11 +92,35 @@ Struktura `settings` (typ `TenantSettings`):
 | `id` | UUID PK | |
 | `tenant_id` | UUID FK → tenants | |
 | `service_id` | UUID FK → services | |
+| `staff_id` | UUID FK → staff, nullable, `ON DELETE SET NULL` | Pracownik wykonujący zabieg w tym slocie. `NULL` = slot sprzed migracji 005 lub salon bez skonfigurowanych pracowników. Wymagane na poziomie API (Zod) przy tworzeniu nowych slotów, mimo że kolumna w bazie jest nullable (patrz [[API-endpointy]]) |
 | `start_time`, `end_time` | TIMESTAMPTZ, CHECK `end_time > start_time` | |
 | `status` | ENUM `FREE`/`LOCKED`/`CONFIRMED` | |
 | `locked_by_psid` | VARCHAR(50), nullable | PSID klientki trzymającej blokadę |
 | `lock_expires_at` | TIMESTAMPTZ, nullable | Blokada wygasa po 10 minutach (`SLOT_LOCK_TIMEOUT_MIN`) |
 | `created_at` | TIMESTAMPTZ | |
+
+### `staff` (pracownicy, migracja 005)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `name` | VARCHAR(100) | Imię pracownicy |
+| `active` | BOOLEAN default true | Soft-delete: `false` = usunięta (widoczna w koszu), analogicznie do `services.active` |
+| `deleted_at` | TIMESTAMPTZ, nullable | Trwałe usunięcie — `null` = niekasowana trwale |
+| `created_at` | TIMESTAMPTZ | |
+
+### `staff_services` (przypisania usług, migracja 005)
+
+Czysta tabela łącząca, bez własnego `tenant_id` (scoping tenanta idzie przez `staff.tenant_id`).
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `staff_id` | UUID FK → staff | Część PK złożonego |
+| `service_id` | UUID FK → services | Część PK złożonego |
+| `created_at` | TIMESTAMPTZ | |
+
+Określa, które zabiegi dana pracownica może wykonywać — jedno źródło prawdy: `staff.service.ts::getQualifiedStaffForService`, używane zarówno przez bota (krok wyboru pracownicy), jak i frontend (filtrowany `Select` w formularzu masowego tworzenia slotów).
 
 ### `bookings` (rezerwacje)
 
@@ -109,8 +138,8 @@ Struktura `settings` (typ `TenantSettings`):
 | Kolumna | Typ | Opis |
 |---|---|---|
 | `psid` + `tenant_id` | PK złożony | |
-| `state` | ENUM (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]) | |
-| `selected_service_id`, `selected_slot_id` | FK nullable, `ON DELETE SET NULL` | Wybory bieżące w trakcie rozmowy |
+| `state` | ENUM (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]), od migracji 006 zawiera też `SELECT_STAFF` | |
+| `selected_service_id`, `selected_staff_id`, `selected_slot_id` | FK nullable, `ON DELETE SET NULL` | Wybory bieżące w trakcie rozmowy. `selected_staff_id = NULL` oznacza też "brak preferencji" (klientka wybrała "Nie mam preferencji") |
 | `updated_at` | TIMESTAMPTZ, auto-aktualizowany triggerem | |
 
 ### `activity_log` (historia akcji)
@@ -137,6 +166,8 @@ Per-tenant, powiązane z `template_id` i `service_id`, przechowuje wyrenderowan�
 ## Indeksy
 
 Kluczowe indeksy obejmują: `tenants.fb_page_id` (unique, partial), `slots(tenant_id, status)`, `slots.lock_expires_at` (partial `WHERE status = 'LOCKED'`), `bookings(tenant_id, status)`, `customers(tenant_id, psid)`, `activity_log(created_at)`. Pełna lista w `supabase/migrations/001_initial_schema.sql`.
+
+Dodane w migracji 005: `staff(tenant_id)`, `staff(tenant_id, active)`, `staff.deleted_at` (partial), `staff_services(service_id)`, `slots.staff_id`, `slots(tenant_id, service_id, staff_id, status)`.
 
 ## Funkcje/triggery SQL
 

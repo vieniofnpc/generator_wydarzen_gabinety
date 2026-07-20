@@ -13,11 +13,11 @@ Każda tabela domenowa zawiera kolumnę `tenant_id`. Izolacja danych między sal
 1. **Row-Level Security (RLS) w Supabase** — polityki SQL ograniczające wiersze widoczne dla danego `auth.uid()`.
 2. **Filtrowanie w warstwie serwisów backendu** (`apps/api/src/services/*`) — każda funkcja przyjmuje `tenantId` jako pierwszy argument i dokłada `.eq('tenant_id', tenantId)` do zapytań Supabase.
 
-RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`.
+RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, oraz (od migracji 005) `staff`, `staff_services`.
 
 ## Wzorzec polityk RLS
 
-Standardowy wzorzec (np. dla `services`, `slots`, `bookings`, `customers`, `customer_state`):
+Standardowy wzorzec (np. dla `services`, `slots`, `bookings`, `customers`, `customer_state`, `staff`):
 
 ```sql
 CREATE POLICY "Users can manage own tenant X"
@@ -26,6 +26,18 @@ CREATE POLICY "Users can manage own tenant X"
 ```
 
 Tabela `tenants` ma osobne polityki SELECT/UPDATE (użytkownik widzi/edytuje tylko swój tenant), `users` ma politykę SELECT ograniczoną do własnego rekordu (`id = auth.uid()`), `activity_log` ma politykę tylko SELECT (log jest zapisywany przez backend z uprawnieniami serwisowymi, nie bezpośrednio przez klienta).
+
+`staff_services` nie ma własnej kolumny `tenant_id` (czysta tabela łącząca), więc jej polityka RLS idzie przez pod-select po `staff.tenant_id`:
+
+```sql
+CREATE POLICY "Users can manage own tenant staff_services"
+  ON staff_services FOR ALL
+  USING (
+    staff_id IN (
+      SELECT id FROM staff WHERE tenant_id IN (SELECT tenant_id FROM users WHERE id = auth.uid())
+    )
+  );
+```
 
 ## Dwa klienci Supabase w backendzie
 

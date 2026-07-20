@@ -34,6 +34,8 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 2. `002_add_services_deleted_at.sql` — dodanie kolumny `deleted_at` do `services` (trwałe usuwanie).
 3. `003_post_templates_and_generated_posts.sql` — tabele generatora postów + seed 3 domyślnych szablonów.
 4. `004_add_terms_acceptance.sql` — kolumna `users.terms_accepted_at` (data akceptacji Regulaminu i Polityki Prywatności przy rejestracji).
+5. `005_add_staff.sql` — tabele `staff`, `staff_services`, kolumna `slots.staff_id` i `customer_state.selected_staff_id` (funkcja multi-pracownik).
+6. `006_add_select_staff_state.sql` — wartość `SELECT_STAFF` w enumie `customer_state_status` (osobna migracja, bo Postgres nie pozwala użyć nowo dodanej wartości enuma w tej samej transakcji, w której ją dodano).
 
 Szczegóły schematu: [[Schemat-bazy-danych]].
 

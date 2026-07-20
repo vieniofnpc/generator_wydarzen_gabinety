@@ -22,7 +22,18 @@ klientow, czesc priorytetow ponizej moze wymagac przegladu.
 
 ## Tier 0 — decyzja architektoniczna do podjecia teraz
 
-### Multi-pracownik / multi-zasob
+### Multi-pracownik / multi-zasob — ✅ ZREALIZOWANE (2026-07-20)
+
+Wdrozone w pelnym zakresie ustalonym z uzytkownikiem: schemat DB (migracje
+`005_add_staff.sql`, `006_add_select_staff_state.sql`), krok `SELECT_STAFF` w bocie
+Messenger (pomijany automatycznie gdy zabieg ma <=1 kwalifikowana pracownice),
+przypisania usluga-pracownica (`staff_services`), panel CRUD (`/staff`) oraz
+widocznosc pracownicy na Terminach/Wizytach/Dashboardzie/Kalendarzu. Poza zakresem
+tego przebiegu (swiadomie): przebudowa kalendarza na kolumny/swimlane per pracownica.
+Szczegoly techniczne: [[Schemat-bazy-danych]], [[Maszyna-stanow-i-przeplyw-rezerwacji]],
+[[API-endpointy]], [[Warstwa-serwisow-i-middleware]], [[Struktura-aplikacji-web]].
+
+Ponizszy opis (pierwotna propozycja) zostawiony jako zapis kontekstu decyzji:
 
 Dzis schemat (`supabase/migrations/001_initial_schema.sql`) zaklada jedna osobe na
 salon — `slots` laczy sie tylko z `service_id`, nie ma pojecia pracownicy. To

@@ -46,14 +46,30 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 | POST | `/:id/restore` | Przywrócenie soft-deleted zabiegu. |
 | DELETE | `/:id/permanent` | Trwałe usunięcie (`deleted_at`), wymaga wcześniejszego soft-delete. |
 
+## `/api/v1/staff` (wymaga auth) — pracownicy
+
+Dodane wraz z funkcją multi-pracownik (migracja 005, 2026-07-20).
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?filter=active\|deleted\|all&service_id` | Lista pracownic (domyślnie `all`); `service_id` filtruje do pracownic przypisanych do danej usługi (`staff_services`). |
+| GET | `/:id` | Pojedyncza pracownica. |
+| POST | `/` | Utworzenie pracownicy (`name`). |
+| PATCH | `/:id` | Aktualizacja (`name?`, `active?`). |
+| DELETE | `/:id` | Soft-delete (`active = false`). Blokowane, jeśli istnieją przyszłe potwierdzone rezerwacje przypisane do tej pracownicy (`HAS_BOOKINGS`). |
+| POST | `/:id/restore` | Przywrócenie soft-deleted pracownicy. |
+| DELETE | `/:id/permanent` | Trwałe usunięcie (`deleted_at`), wymaga wcześniejszego soft-delete. |
+| GET | `/:id/services` | Lista `service_id` przypisanych tej pracownicy. |
+| PATCH | `/:id/services` | Zastępuje cały zestaw przypisań (`service_ids: string[]`) — delete-then-insert, bez transakcji SQL (spójne z resztą kodu). Waliduje, że wszystkie `service_ids` należą do tego tenanta. |
+
 ## `/api/v1/slots` (wymaga auth) — terminy
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/?service_id&date_from&date_to&status` | Lista terminów z filtrami, z dołączonym zabiegiem. |
+| GET | `/?service_id&staff_id&date_from&date_to&status` | Lista terminów z filtrami, z dołączonym zabiegiem i pracownicą. |
 | GET | `/:id` | Pojedynczy termin. |
-| POST | `/` | Utworzenie pojedynczego slotu. |
-| POST | `/bulk` | Masowe tworzenie slotów: `service_id`, `date` (YYYY-MM-DD), `start_time`/`end_time` (HH:MM), `interval_min?`. Generuje sloty co `interval_min` (domyślnie = czas trwania zabiegu). |
+| POST | `/` | Utworzenie pojedynczego slotu. Wymaga `staff_id` (walidowane jako przypisana do `service_id` przez `staff_services` — inaczej `STAFF_NOT_QUALIFIED`). |
+| POST | `/bulk` | Masowe tworzenie slotów: `service_id`, `staff_id` (wymagany, walidowany jak wyżej), `date` (YYYY-MM-DD), `start_time`/`end_time` (HH:MM), `interval_min?`. Generuje sloty co `interval_min` (domyślnie = czas trwania zabiegu). |
 | DELETE | `/:id` | Usunięcie slotu (blokowane dla statusu `CONFIRMED` — `SLOT_CONFIRMED`). |
 
 ## `/api/v1/bookings` (wymaga auth) — rezerwacje
@@ -71,7 +87,7 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/` | Zagregowane dane: statystyki rezerwacji, dzisiejsze wizyty (posortowane wg godziny), liczba aktywnych zabiegów. |
-| GET | `/calendar?date_from&date_to` | Sloty w formacie wydarzeń kalendarza (domyślnie bieżący tydzień), z kolorem wg statusu (`CONFIRMED`=zielony, `LOCKED`=bursztynowy, `FREE`=szary). |
+| GET | `/calendar?date_from&date_to` | Sloty w formacie wydarzeń kalendarza (domyślnie bieżący tydzień), z kolorem wg statusu (`CONFIRMED`=zielony, `LOCKED`=bursztynowy, `FREE`=szary), oraz `staff_id`/`staff_name` (jeśli przypisano pracownicę). |
 
 ## `/api/v1/posts` (wymaga auth) — generator postów FB
 
