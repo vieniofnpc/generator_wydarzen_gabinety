@@ -130,8 +130,9 @@ export async function getSlot(
 
 /**
  * Validates that a staff member is assigned to a given service; throws if not.
+ * Exported for reuse by schedule-template.service.ts.
  */
-async function assertStaffQualified(tenantId: string, serviceId: string, staffId: string): Promise<void> {
+export async function assertStaffQualified(tenantId: string, serviceId: string, staffId: string): Promise<void> {
   const qualified = await getQualifiedStaffForService(tenantId, serviceId);
   if (!qualified.some((s) => s.id === staffId)) {
     throw new Error('Staff member is not assigned to this service');

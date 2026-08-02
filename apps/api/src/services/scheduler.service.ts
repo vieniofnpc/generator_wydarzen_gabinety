@@ -6,6 +6,7 @@
 import { supabaseAdmin } from '../lib/supabase.js';
 import { cleanupExpiredLocks } from './slot.service.js';
 import { sendReminder } from './bot-messenger.service.js';
+import { generateSlotsFromTemplates } from './schedule-template.service.js';
 import type { BookingWithDetails } from '@slotbot/shared';
 
 /**
@@ -14,11 +15,13 @@ import type { BookingWithDetails } from '@slotbot/shared';
 export async function runScheduledTasks(): Promise<{
   locksCleanedUp: number;
   remindersSent: number;
+  slotsGenerated: number;
   errors: string[];
 }> {
   const errors: string[] = [];
   let locksCleanedUp = 0;
   let remindersSent = 0;
+  let slotsGenerated = 0;
 
   try {
     // 1. Clean up expired locks
@@ -37,13 +40,19 @@ export async function runScheduledTasks(): Promise<{
     const sent2h = await send2hReminders();
     remindersSent += sent2h;
     console.log(`Sent ${sent2h} 2h reminders`);
+
+    // 5. Roll forward slots generated from recurring schedule templates
+    const templateResult = await generateSlotsFromTemplates();
+    slotsGenerated = templateResult.generated;
+    errors.push(...templateResult.errors);
+    console.log(`Generated ${slotsGenerated} slots from schedule templates`);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     errors.push(errorMessage);
     console.error('Scheduler error:', error);
   }
 
-  return { locksCleanedUp, remindersSent, errors };
+  return { locksCleanedUp, remindersSent, slotsGenerated, errors };
 }
 
 /**

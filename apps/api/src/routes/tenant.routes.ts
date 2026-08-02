@@ -11,6 +11,7 @@ import {
   connectFacebookPage,
   disconnectFacebookPage,
   updateNotificationSettings,
+  updateSchedulingSettings,
 } from '../services/tenant.service.js';
 import {
   exchangeToken,
@@ -31,6 +32,10 @@ const updateNotificationsSchema = z.object({
   reminder24h: z.boolean().optional(),
   reminder2h: z.boolean().optional(),
   postVisit: z.boolean().optional(),
+});
+
+const updateSchedulingSchema = z.object({
+  generationHorizonWeeks: z.number().int().min(1).max(26).optional(),
 });
 
 const facebookConnectSchema = z.object({
@@ -110,6 +115,35 @@ export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
       return {
         success: true,
         data: { notifications: tenant?.settings.notifications },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+      throw error;
+    }
+  });
+
+  // Update scheduling settings (rolling horizon for auto-generated slots)
+  fastify.patch('/scheduling', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = updateSchedulingSchema.parse(request.body);
+
+      await updateSchedulingSettings(tenantId, body);
+
+      const tenant = await getTenant(tenantId);
+
+      return {
+        success: true,
+        data: { scheduling: tenant?.settings.scheduling },
       };
     } catch (error) {
       if (error instanceof z.ZodError) {

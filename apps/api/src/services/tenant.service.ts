@@ -188,3 +188,32 @@ export async function updateNotificationSettings(
     throw new Error(`Failed to update notification settings: ${error.message}`);
   }
 }
+
+/**
+ * Updates tenant scheduling settings (e.g. rolling horizon for auto-generated
+ * slots from recurring schedule templates)
+ */
+export async function updateSchedulingSettings(
+  tenantId: string,
+  scheduling: Partial<TenantSettings['scheduling']>
+): Promise<void> {
+  const tenant = await getTenant(tenantId);
+  if (!tenant) throw new Error('Tenant not found');
+
+  const updatedSettings: TenantSettings = {
+    ...tenant.settings,
+    scheduling: {
+      ...tenant.settings.scheduling,
+      ...scheduling,
+    },
+  };
+
+  const { error } = await supabaseAdmin
+    .from('tenants')
+    .update({ settings: updatedSettings })
+    .eq('id', tenantId);
+
+  if (error) {
+    throw new Error(`Failed to update scheduling settings: ${error.message}`);
+  }
+}

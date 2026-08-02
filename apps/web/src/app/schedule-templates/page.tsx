@@ -1,0 +1,662 @@
+'use client';
+
+// =============================================================================
+// Schedule Templates (Cykliczne szablony grafiku) Page
+// =============================================================================
+
+import { useState } from 'react';
+import {
+  Container,
+  Title,
+  Card,
+  Text,
+  Group,
+  Stack,
+  Badge,
+  Button,
+  ActionIcon,
+  Modal,
+  Select,
+  NumberInput,
+  TextInput,
+  Skeleton,
+  Alert,
+  SimpleGrid,
+  Menu,
+  Tabs,
+  Table,
+  Divider,
+} from '@mantine/core';
+import { DatePickerInput, TimeInput } from '@mantine/dates';
+import { useForm } from '@mantine/form';
+import { useDisclosure } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  IconPlus,
+  IconEdit,
+  IconTrash,
+  IconDots,
+  IconAlertCircle,
+  IconRefresh,
+  IconTrashX,
+} from '@tabler/icons-react';
+import { apiClient } from '@/lib/api';
+import dayjs from 'dayjs';
+import 'dayjs/locale/pl';
+
+dayjs.locale('pl');
+
+const DAY_NAMES = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota'];
+
+interface TemplateFormValues {
+  service_id: string;
+  staff_id: string;
+  day_of_week: string;
+  start_time: string;
+  end_time: string;
+  interval_min: number | '';
+}
+
+interface ExceptionFormValues {
+  staff_id: string;
+  date_from: Date | null;
+  date_to: Date | null;
+  reason: string;
+}
+
+function TemplateCard({
+  template,
+  isDeleted,
+  onEdit,
+  onDelete,
+  onRestore,
+  onPermanentDelete,
+}: {
+  template: any;
+  isDeleted: boolean;
+  onEdit: (template: any) => void;
+  onDelete: (id: string) => void;
+  onRestore: (id: string) => void;
+  onPermanentDelete: (id: string) => void;
+}) {
+  return (
+    <Card withBorder radius="md" padding="md" style={isDeleted ? { opacity: 0.7 } : undefined}>
+      <Group justify="space-between" mb="xs">
+        <div>
+          <Text fw={600}>{template.service?.name ?? '—'}</Text>
+          <Text size="sm" c="dimmed">{template.staff?.name ?? '—'}</Text>
+        </div>
+        <Menu shadow="md" width={200}>
+          <Menu.Target>
+            <ActionIcon variant="subtle" color="gray">
+              <IconDots size={16} />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            {isDeleted ? (
+              <>
+                <Menu.Item leftSection={<IconRefresh size={14} />} onClick={() => onRestore(template.id)}>
+                  Przywróć
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item color="red" leftSection={<IconTrashX size={14} />} onClick={() => onPermanentDelete(template.id)}>
+                  Usuń trwale
+                </Menu.Item>
+              </>
+            ) : (
+              <>
+                <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => onEdit(template)}>
+                  Edytuj
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => onDelete(template.id)}>
+                  Usuń
+                </Menu.Item>
+              </>
+            )}
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
+
+      <Group gap="xs">
+        <Badge variant="light">{DAY_NAMES[template.day_of_week]}</Badge>
+        <Badge variant="light" color="gray">
+          {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}
+        </Badge>
+        {template.interval_min && (
+          <Badge variant="light" color="gray">co {template.interval_min} min</Badge>
+        )}
+      </Group>
+    </Card>
+  );
+}
+
+export default function ScheduleTemplatesPage() {
+  const queryClient = useQueryClient();
+
+  const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
+  const [editingTemplate, setEditingTemplate] = useState<any | null>(null);
+  const [activeTab, setActiveTab] = useState<string | null>('active');
+
+  const [exceptionModalOpened, { open: openExceptionModal, close: closeExceptionModal }] = useDisclosure(false);
+
+  const form = useForm<TemplateFormValues>({
+    initialValues: {
+      service_id: '',
+      staff_id: '',
+      day_of_week: '1',
+      start_time: '09:00',
+      end_time: '17:00',
+      interval_min: '',
+    },
+    validate: {
+      service_id: (value) => (value ? null : 'Wybierz zabieg'),
+      staff_id: (value) => (value ? null : 'Wybierz pracownicę'),
+      start_time: (value) => (value ? null : 'Wprowadź godzinę rozpoczęcia'),
+      end_time: (value) => (value ? null : 'Wprowadź godzinę zakończenia'),
+    },
+  });
+
+  const exceptionForm = useForm<ExceptionFormValues>({
+    initialValues: {
+      staff_id: '',
+      date_from: null,
+      date_to: null,
+      reason: '',
+    },
+    validate: {
+      date_from: (value) => (value ? null : 'Wybierz datę początkową'),
+      date_to: (value, values) =>
+        !value ? 'Wybierz datę końcową' : value < (values.date_from ?? value) ? 'Data końcowa musi być po dacie początkowej' : null,
+    },
+  });
+
+  const { data: activeData, isLoading: activeLoading, error: activeError } = useQuery({
+    queryKey: ['schedule-templates', 'active'],
+    queryFn: () => apiClient.getScheduleTemplates('active'),
+  });
+
+  const { data: deletedData, isLoading: deletedLoading, error: deletedError } = useQuery({
+    queryKey: ['schedule-templates', 'deleted'],
+    queryFn: () => apiClient.getScheduleTemplates('deleted'),
+  });
+
+  const { data: exceptionsData, isLoading: exceptionsLoading } = useQuery({
+    queryKey: ['schedule-exceptions'],
+    queryFn: () => apiClient.getScheduleExceptions(),
+  });
+
+  const { data: servicesData } = useQuery({
+    queryKey: ['services', 'active'],
+    queryFn: () => apiClient.getServices('active'),
+  });
+
+  const { data: allStaffData } = useQuery({
+    queryKey: ['staff', 'active'],
+    queryFn: () => apiClient.getStaff('active'),
+  });
+
+  const { data: qualifiedStaffData } = useQuery({
+    queryKey: ['staff', 'active', form.values.service_id],
+    queryFn: () => apiClient.getStaff('active', form.values.service_id),
+    enabled: !!form.values.service_id,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (values: TemplateFormValues) =>
+      apiClient.createScheduleTemplate({
+        service_id: values.service_id,
+        staff_id: values.staff_id,
+        day_of_week: Number(values.day_of_week),
+        start_time: values.start_time,
+        end_time: values.end_time,
+        interval_min: values.interval_min === '' ? undefined : values.interval_min,
+      }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
+      queryClient.invalidateQueries({ queryKey: ['slots'] });
+      notifications.show({
+        title: 'Sukces',
+        message: `Szablon zapisany. Wygenerowano ${data.generated} terminów.`,
+        color: 'green',
+      });
+      closeModal();
+      form.reset();
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się dodać szablonu',
+        color: 'red',
+      });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, values }: { id: string; values: Partial<TemplateFormValues> }) =>
+      apiClient.updateScheduleTemplate(id, {
+        ...values,
+        day_of_week: values.day_of_week !== undefined ? Number(values.day_of_week) : undefined,
+        interval_min: values.interval_min === '' ? null : values.interval_min,
+      }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
+      queryClient.invalidateQueries({ queryKey: ['slots'] });
+      notifications.show({
+        title: 'Sukces',
+        message: `Szablon zaktualizowany. Wygenerowano ${data.generated} nowych terminów.`,
+        color: 'green',
+      });
+      closeModal();
+      setEditingTemplate(null);
+      form.reset();
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się zaktualizować szablonu',
+        color: 'red',
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: apiClient.deleteScheduleTemplate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
+      notifications.show({ title: 'Sukces', message: 'Szablon został przeniesiony do usuniętych', color: 'green' });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się usunąć szablonu',
+        color: 'red',
+      });
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: apiClient.restoreScheduleTemplate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
+      notifications.show({ title: 'Sukces', message: 'Szablon został przywrócony', color: 'green' });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się przywrócić szablonu',
+        color: 'red',
+      });
+    },
+  });
+
+  const permanentDeleteMutation = useMutation({
+    mutationFn: apiClient.permanentDeleteScheduleTemplate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
+      notifications.show({ title: 'Sukces', message: 'Szablon został trwale usunięty', color: 'green' });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się trwale usunąć szablonu',
+        color: 'red',
+      });
+    },
+  });
+
+  const createExceptionMutation = useMutation({
+    mutationFn: (values: ExceptionFormValues) =>
+      apiClient.createScheduleException({
+        staff_id: values.staff_id || null,
+        date_from: dayjs(values.date_from).format('YYYY-MM-DD'),
+        date_to: dayjs(values.date_to).format('YYYY-MM-DD'),
+        reason: values.reason || undefined,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-exceptions'] });
+      queryClient.invalidateQueries({ queryKey: ['slots'] });
+      notifications.show({ title: 'Sukces', message: 'Wyjątek został dodany', color: 'green' });
+      closeExceptionModal();
+      exceptionForm.reset();
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się dodać wyjątku',
+        color: 'red',
+      });
+    },
+  });
+
+  const deleteExceptionMutation = useMutation({
+    mutationFn: apiClient.deleteScheduleException,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['schedule-exceptions'] });
+      notifications.show({ title: 'Sukces', message: 'Wyjątek został usunięty', color: 'green' });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się usunąć wyjątku',
+        color: 'red',
+      });
+    },
+  });
+
+  const handleEdit = (template: any) => {
+    setEditingTemplate(template);
+    form.setValues({
+      service_id: template.service_id,
+      staff_id: template.staff_id,
+      day_of_week: String(template.day_of_week),
+      start_time: template.start_time.slice(0, 5),
+      end_time: template.end_time.slice(0, 5),
+      interval_min: template.interval_min ?? '',
+    });
+    openModal();
+  };
+
+  const handleSubmit = (values: TemplateFormValues) => {
+    if (editingTemplate) {
+      updateMutation.mutate({ id: editingTemplate.id, values });
+    } else {
+      createMutation.mutate(values);
+    }
+  };
+
+  const handleModalClose = () => {
+    closeModal();
+    setEditingTemplate(null);
+    form.reset();
+  };
+
+  const handleExceptionModalClose = () => {
+    closeExceptionModal();
+    exceptionForm.reset();
+  };
+
+  const error = activeError || deletedError;
+  if (error) {
+    return (
+      <Container size="lg" py="xl">
+        <Alert icon={<IconAlertCircle size={16} />} color="red" title="Błąd">
+          Nie udało się załadować szablonów grafiku
+        </Alert>
+      </Container>
+    );
+  }
+
+  const activeTemplates = activeData?.templates || [];
+  const deletedTemplates = deletedData?.templates || [];
+  const isLoading = activeLoading || deletedLoading;
+  const exceptions = exceptionsData?.exceptions || [];
+
+  const serviceOptions = servicesData?.services.map((s: any) => ({
+    value: s.id,
+    label: `${s.name} (${s.duration_min} min)`,
+  })) || [];
+
+  const qualifiedStaffOptions = qualifiedStaffData?.staff.map((s: any) => ({
+    value: s.id,
+    label: s.name,
+  })) || [];
+
+  const allStaffOptions = allStaffData?.staff.map((s: any) => ({
+    value: s.id,
+    label: s.name,
+  })) || [];
+
+  const dayOfWeekOptions = DAY_NAMES.map((label, i) => ({ value: String(i), label }));
+
+  return (
+    <Container size="lg" py="xl">
+      <Stack gap="xl">
+        <div>
+          <Title order={1}>Grafik 🔁</Title>
+          <Text c="dimmed" mt="xs">
+            Zdefiniuj godziny pracy tygodniowo — system sam dogeneruje terminy na kolejne tygodnie
+          </Text>
+        </div>
+
+        <Group justify="space-between">
+          <Title order={3}>Szablony tygodniowe</Title>
+          <Button leftSection={<IconPlus size={16} />} onClick={openModal}>
+            Dodaj szablon
+          </Button>
+        </Group>
+
+        <Tabs value={activeTab} onChange={setActiveTab}>
+          <Tabs.List>
+            <Tabs.Tab value="active">Aktywne ({activeTemplates.length})</Tabs.Tab>
+            <Tabs.Tab value="deleted" color="red">Usunięte ({deletedTemplates.length})</Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="active" pt="md">
+            {isLoading ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {[1, 2, 3].map((i) => <Skeleton key={i} height={90} radius="md" />)}
+              </SimpleGrid>
+            ) : activeTemplates.length === 0 ? (
+              <Card withBorder radius="md" padding="xl">
+                <Text ta="center" c="dimmed">
+                  Nie masz jeszcze żadnych szablonów. Dodaj pierwszy! 🎉
+                </Text>
+              </Card>
+            ) : (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {activeTemplates.map((template: any) => (
+                  <TemplateCard
+                    key={template.id}
+                    template={template}
+                    isDeleted={false}
+                    onEdit={handleEdit}
+                    onDelete={(id) => deleteMutation.mutate(id)}
+                    onRestore={(id) => restoreMutation.mutate(id)}
+                    onPermanentDelete={(id) => permanentDeleteMutation.mutate(id)}
+                  />
+                ))}
+              </SimpleGrid>
+            )}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="deleted" pt="md">
+            {isLoading ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {[1, 2, 3].map((i) => <Skeleton key={i} height={90} radius="md" />)}
+              </SimpleGrid>
+            ) : deletedTemplates.length === 0 ? (
+              <Card withBorder radius="md" padding="xl">
+                <Text ta="center" c="dimmed">Brak usuniętych szablonów 🗑️</Text>
+              </Card>
+            ) : (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {deletedTemplates.map((template: any) => (
+                  <TemplateCard
+                    key={template.id}
+                    template={template}
+                    isDeleted={true}
+                    onEdit={handleEdit}
+                    onDelete={(id) => deleteMutation.mutate(id)}
+                    onRestore={(id) => restoreMutation.mutate(id)}
+                    onPermanentDelete={(id) => permanentDeleteMutation.mutate(id)}
+                  />
+                ))}
+              </SimpleGrid>
+            )}
+          </Tabs.Panel>
+        </Tabs>
+
+        <Divider />
+
+        <Group justify="space-between">
+          <Title order={3}>Wyjątki (urlopy, dni wolne)</Title>
+          <Button leftSection={<IconPlus size={16} />} onClick={openExceptionModal} variant="light">
+            Dodaj wyjątek
+          </Button>
+        </Group>
+
+        {exceptionsLoading ? (
+          <Skeleton height={80} radius="md" />
+        ) : exceptions.length === 0 ? (
+          <Card withBorder radius="md" padding="xl">
+            <Text ta="center" c="dimmed">Brak wyjątków — grafik działa zgodnie z szablonami</Text>
+          </Card>
+        ) : (
+          <Card withBorder radius="md" padding={0}>
+            <Table striped highlightOnHover>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Zakres dat</Table.Th>
+                  <Table.Th>Dotyczy</Table.Th>
+                  <Table.Th>Powód</Table.Th>
+                  <Table.Th />
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {exceptions.map((exception: any) => (
+                  <Table.Tr key={exception.id}>
+                    <Table.Td>
+                      {dayjs(exception.date_from).format('DD.MM.YYYY')} – {dayjs(exception.date_to).format('DD.MM.YYYY')}
+                    </Table.Td>
+                    <Table.Td>
+                      {exception.staff?.name ? (
+                        <Badge variant="light">{exception.staff.name}</Badge>
+                      ) : (
+                        <Badge variant="light" color="gray">Cały salon</Badge>
+                      )}
+                    </Table.Td>
+                    <Table.Td>{exception.reason || '—'}</Table.Td>
+                    <Table.Td>
+                      <ActionIcon
+                        variant="subtle"
+                        color="red"
+                        onClick={() => deleteExceptionMutation.mutate(exception.id)}
+                      >
+                        <IconTrash size={16} />
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Card>
+        )}
+      </Stack>
+
+      {/* Add/Edit Template Modal */}
+      <Modal
+        opened={modalOpened}
+        onClose={handleModalClose}
+        title={editingTemplate ? 'Edytuj szablon' : 'Dodaj szablon'}
+        size="md"
+      >
+        <form onSubmit={form.onSubmit(handleSubmit)}>
+          <Stack>
+            <Select
+              label="Zabieg"
+              placeholder="Wybierz zabieg"
+              data={serviceOptions}
+              required
+              {...form.getInputProps('service_id')}
+              onChange={(value) => {
+                form.setFieldValue('service_id', value || '');
+                form.setFieldValue('staff_id', '');
+              }}
+            />
+
+            <Select
+              label="Pracownica"
+              placeholder={form.values.service_id ? 'Wybierz pracownicę' : 'Najpierw wybierz zabieg'}
+              data={qualifiedStaffOptions}
+              disabled={!form.values.service_id}
+              required
+              {...form.getInputProps('staff_id')}
+            />
+
+            <Select
+              label="Dzień tygodnia"
+              data={dayOfWeekOptions}
+              required
+              allowDeselect={false}
+              {...form.getInputProps('day_of_week')}
+            />
+
+            <Group grow>
+              <TimeInput label="Od godziny" required {...form.getInputProps('start_time')} />
+              <TimeInput label="Do godziny" required {...form.getInputProps('end_time')} />
+            </Group>
+
+            <NumberInput
+              label="Odstęp między terminami (min)"
+              description="Puste = domyślnie czas trwania zabiegu"
+              min={5}
+              max={480}
+              {...form.getInputProps('interval_min')}
+            />
+
+            <Group justify="flex-end" mt="md">
+              <Button variant="subtle" onClick={handleModalClose}>Anuluj</Button>
+              <Button type="submit" loading={createMutation.isPending || updateMutation.isPending}>
+                {editingTemplate ? 'Zapisz' : 'Dodaj'}
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
+
+      {/* Add Exception Modal */}
+      <Modal
+        opened={exceptionModalOpened}
+        onClose={handleExceptionModalClose}
+        title="Dodaj wyjątek"
+        size="md"
+      >
+        <form onSubmit={exceptionForm.onSubmit((values) => createExceptionMutation.mutate(values))}>
+          <Stack>
+            <Select
+              label="Dotyczy"
+              data={[{ value: '', label: 'Cały salon' }, ...allStaffOptions]}
+              {...exceptionForm.getInputProps('staff_id')}
+            />
+
+            <Group grow>
+              <DatePickerInput
+                label="Od dnia"
+                placeholder="Wybierz datę"
+                required
+                minDate={new Date()}
+                locale="pl"
+                {...exceptionForm.getInputProps('date_from')}
+              />
+              <DatePickerInput
+                label="Do dnia"
+                placeholder="Wybierz datę"
+                required
+                minDate={exceptionForm.values.date_from ?? new Date()}
+                locale="pl"
+                {...exceptionForm.getInputProps('date_to')}
+              />
+            </Group>
+
+            <TextInput
+              label="Powód (opcjonalnie)"
+              placeholder="Np. Urlop, Święto"
+              {...exceptionForm.getInputProps('reason')}
+            />
+
+            <Alert color="yellow" variant="light">
+              Istniejące wolne terminy w tym okresie zostaną usunięte. Jeśli są już potwierdzone wizyty, zapis zostanie zablokowany.
+            </Alert>
+
+            <Group justify="flex-end" mt="md">
+              <Button variant="subtle" onClick={handleExceptionModalClose}>Anuluj</Button>
+              <Button type="submit" loading={createExceptionMutation.isPending}>Dodaj</Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
+    </Container>
+  );
+}

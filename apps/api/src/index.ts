@@ -15,6 +15,8 @@ import { tenantRoutes } from './routes/tenant.routes.js';
 import { servicesRoutes } from './routes/services.routes.js';
 import { staffRoutes } from './routes/staff.routes.js';
 import { slotsRoutes } from './routes/slots.routes.js';
+import { scheduleTemplatesRoutes } from './routes/schedule-templates.routes.js';
+import { scheduleExceptionsRoutes } from './routes/schedule-exceptions.routes.js';
 import { bookingsRoutes } from './routes/bookings.routes.js';
 import { dashboardRoutes } from './routes/dashboard.routes.js';
 import { webhookRoutes } from './routes/webhook.routes.js';
@@ -102,6 +104,8 @@ async function registerRoutes() {
       await api.register(servicesRoutes, { prefix: '/services' });
       await api.register(staffRoutes, { prefix: '/staff' });
       await api.register(slotsRoutes, { prefix: '/slots' });
+      await api.register(scheduleTemplatesRoutes, { prefix: '/schedule-templates' });
+      await api.register(scheduleExceptionsRoutes, { prefix: '/schedule-exceptions' });
       await api.register(bookingsRoutes, { prefix: '/bookings' });
       await api.register(dashboardRoutes, { prefix: '/dashboard' });
       await api.register(postsRoutes, { prefix: '/posts' });

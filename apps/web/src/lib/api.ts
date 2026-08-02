@@ -72,6 +72,9 @@ export const apiClient = {
   updateNotifications: (data: Record<string, boolean>) =>
     api<{ notifications: any }>('/tenant/notifications', { method: 'PATCH', body: data }),
 
+  updateScheduling: (data: { generationHorizonWeeks?: number }) =>
+    api<{ scheduling: any }>('/tenant/scheduling', { method: 'PATCH', body: data }),
+
   connectFacebook: (accessToken: string, pageId: string) =>
     api<{ connected: boolean; page_id: string }>('/tenant/facebook/connect', {
       method: 'POST',
@@ -162,6 +165,46 @@ export const apiClient = {
 
   deleteSlot: (id: string) =>
     api<{ deleted: boolean }>(`/slots/${id}`, { method: 'DELETE' }),
+
+  // Schedule templates (cykliczne szablony grafiku)
+  getScheduleTemplates: (filter: 'active' | 'deleted' | 'all' = 'all', serviceId?: string, staffId?: string) => {
+    const searchParams = new URLSearchParams({ filter });
+    if (serviceId) searchParams.set('service_id', serviceId);
+    if (staffId) searchParams.set('staff_id', staffId);
+    return api<{ templates: any[] }>(`/schedule-templates?${searchParams}`);
+  },
+
+  createScheduleTemplate: (data: {
+    service_id: string;
+    staff_id: string;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    interval_min?: number;
+  }) =>
+    api<{ template: any; generated: number }>('/schedule-templates', { method: 'POST', body: data }),
+
+  updateScheduleTemplate: (id: string, data: Record<string, unknown>) =>
+    api<{ template: any; generated: number }>(`/schedule-templates/${id}`, { method: 'PATCH', body: data }),
+
+  deleteScheduleTemplate: (id: string) =>
+    api<{ deleted: boolean }>(`/schedule-templates/${id}`, { method: 'DELETE' }),
+
+  restoreScheduleTemplate: (id: string) =>
+    api<{ template: any }>(`/schedule-templates/${id}/restore`, { method: 'POST' }),
+
+  permanentDeleteScheduleTemplate: (id: string) =>
+    api<{ permanentlyDeleted: boolean }>(`/schedule-templates/${id}/permanent`, { method: 'DELETE' }),
+
+  // Schedule exceptions (wyjatki - urlopy, dni wolne)
+  getScheduleExceptions: () =>
+    api<{ exceptions: any[] }>('/schedule-exceptions'),
+
+  createScheduleException: (data: { staff_id?: string | null; date_from: string; date_to: string; reason?: string }) =>
+    api<{ exception: any }>('/schedule-exceptions', { method: 'POST', body: data }),
+
+  deleteScheduleException: (id: string) =>
+    api<{ deleted: boolean }>(`/schedule-exceptions/${id}`, { method: 'DELETE' }),
 
   // Bookings
   getBookings: (params?: { status?: string; date_from?: string; date_to?: string }) => {

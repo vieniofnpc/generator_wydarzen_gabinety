@@ -33,7 +33,7 @@ Facebook Page (Messenger) ──▶ Webhook (Facebook Graph API)
                         Właścicielka salonu (przeglądarka)
 ```
 
-Dodatkowo: **Vercel Cron** wywołuje endpoint `/cron/run` co 5 minut — czyści wygasłe blokady terminów i wysyła przypomnienia o wizytach.
+Dodatkowo: **Vercel Cron** wywołuje endpoint `/cron/run` co 5 minut — czyści wygasłe blokady terminów, wysyła przypomnienia o wizytach i dogenerowuje sloty z cyklicznych szablonów grafiku.
 
 ## Dwaj użytkownicy systemu
 
@@ -48,6 +48,7 @@ Dodatkowo: **Vercel Cron** wywołuje endpoint `/cron/run` co 5 minut — czyści
 - **Slot (termin)** — okno czasowe dla konkretnego zabiegu (opcjonalnie też konkretnej pracownicy — `staff_id`), ze statusem `FREE → LOCKED → CONFIRMED`.
 - **Booking (rezerwacja)** — potwierdzona rezerwacja slotu przez klientkę, status `CONFIRMED` lub `CANCELLED`.
 - **Customer state** — stan maszyny stanów rozmowy Messenger dla danej klientki (per `psid` + `tenant_id`), od 2026-07-20 obejmuje też opcjonalny wybór pracownicy (`SELECT_STAFF`).
+- **Schedule template (cykliczny szablon grafiku)** — *(dodane 2026-08-03)* reguła "usługa + pracownik + dzień tygodnia + godziny pracy", z której CRON auto-generuje sloty na rolling horizon; wyjątki (urlopy/dni wolne) wykluczają wybrane daty. Patrz [[Schemat-bazy-danych]].
 
 ## Przepływ rezerwacji w skrócie
 

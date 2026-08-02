@@ -14,6 +14,7 @@ Zobacz też: [[API-endpointy]], [[Schemat-bazy-danych]], [[Bezpieczenstwo-danych
 - `createTenant` — tworzy tenanta z domyślnymi ustawieniami (`DEFAULT_TENANT_SETTINGS`) i wiąże właścicielkę (rollback tenanta, jeśli wiązanie użytkownika się nie powiedzie).
 - `connectFacebookPage` / `disconnectFacebookPage` — zapis/czyszczenie zaszyfrowanego tokenu strony.
 - `updateNotificationSettings` — scalanie (merge) częściowej aktualizacji ustawień powiadomień z istniejącymi.
+- `updateSchedulingSettings` *(dodane 2026-08-03)* — analogiczny merge dla `settings.scheduling` (`generationHorizonWeeks`), używany przez cykliczne szablony grafiku.
 
 ## `service.service.ts` (zabiegi)
 
@@ -26,7 +27,7 @@ Zobacz też: [[API-endpointy]], [[Schemat-bazy-danych]], [[Bezpieczenstwo-danych
 ## `slot.service.ts` (terminy)
 
 - `getSlots` / `getAvailableSlots` / `getSlot` — odczyt z filtrami (zakres dat, status, zabieg, **od migracji 005 też pracownik** — `staffId`); `getAvailableSlots(tenantId, serviceId, staffId, limit, offset)` ogranicza się do przyszłości i horyzontu rezerwacji (`BOOKING_HORIZON_DAYS` = 30 dni). `staffId = null` oznacza "brak preferencji" — brak filtra po pracowniku, więc zwracany jest najwcześniejszy wolny slot niezależnie od tego, kto go wykonuje (dzięki istniejącemu sortowaniu po `start_time`).
-- `createSlot` / `createSlotsBulk` — masowe generowanie slotów co `interval_min` w danym przedziale godzinowym dnia; wymagają teraz `staff_id` i walidują (`assertStaffQualified`), że dana pracownica jest przypisana do usługi przez `staff_services` (patrz `staff.service.ts`) — inaczej rzucają błąd mapowany na `STAFF_NOT_QUALIFIED`.
+- `createSlot` / `createSlotsBulk` — masowe generowanie slotów co `interval_min` w danym przedziale godzinowym dnia; wymagają teraz `staff_id` i walidują (`assertStaffQualified`, eksportowana i reużywana przez `schedule-template.service.ts`), że dana pracownica jest przypisana do usługi przez `staff_services` (patrz `staff.service.ts`) — inaczej rzucają błąd mapowany na `STAFF_NOT_QUALIFIED`. `createSlotsBulk` jest jedynym miejscem z matematyką interwałów dnia — reużywana zarówno przez ręczne tworzenie (`POST /slots/bulk`), jak i generowanie z cyklicznych szablonów.
 - **`lockSlot(tenantId, slotId, psid)`** — **atomowa** operacja: `UPDATE ... WHERE status = 'FREE'`. Jeśli 0 wierszy zaktualizowanych → zwraca `null` (slot już zajęty/zablokowany przez kogoś innego). To jest mechanizm zapobiegający double-bookingowi.
 - `unlockSlot` — zwalnia blokadę (opcjonalnie tylko jeśli trzymana przez dany `psid`).
 - **`confirmSlot(tenantId, slotId, psid)`** — atomowo zmienia `LOCKED` (trzymany przez ten `psid`) na `CONFIRMED`.
@@ -43,6 +44,17 @@ Struktura analogiczna do `service.service.ts` (CRUD + soft-delete/restore/perman
 - `createStaff` / `updateStaff` / `restoreStaff` / `permanentDeleteStaff` — jak w `service.service.ts`.
 - `deleteStaff` — soft delete, blokowane jeśli istnieją przyszłe sloty `CONFIRMED` przypisane do tej pracownicy (`staff_id`).
 - `getStaffServiceIds` / `setStaffServices` — odczyt/zapis przypisań w `staff_services`; zapis to delete-then-insert (bez transakcji SQL, spójne z resztą kodu), poprzedzony walidacją, że wszystkie `service_id` należą do tenanta.
+
+## `schedule-template.service.ts` (cykliczne szablony grafiku, dodane 2026-08-03)
+
+Struktura CRUD analogiczna do `staff.service.ts` (soft-delete/restore/permanent-delete), plus logika generowania:
+
+- `getScheduleTemplates` / `getScheduleTemplate` / `createScheduleTemplate` / `updateScheduleTemplate` — walidują usługę (`getService`) i kwalifikację pracownicy (`assertStaffQualified`) jak `createSlotsBulk`.
+- `deleteScheduleTemplate` (soft) — zatrzymuje tylko przyszłe generowanie, **nie kasuje** już wygenerowanych slotów (świadomy wybór — brak destrukcyjnego efektu ubocznego przy usunięciu).
+- `getScheduleExceptions` / `createScheduleException` / `deleteScheduleException` — `createScheduleException` blokuje zapis, jeśli w zakresie dat są już sloty `CONFIRMED` (dla pracownika lub całego salonu, gdy `staff_id = null`), w przeciwnym razie kasuje istniejące `FREE` sloty w zakresie.
+- **`generateSlotsForTemplateWithContext`** — rdzeń generowania: dla każdego dnia w horyzoncie pasującego do `day_of_week`, pomija dni objęte wyjątkiem (`isDateExcepted`) lub takie, dla których sloty już istnieją (`slotsExistForDay` — idempotencja), inaczej woła **`slot.service.ts::createSlotsBulk`** (brak duplikacji matematyki interwałów). Błędy per-dzień są łapane i logowane, nie przerywają reszty pętli.
+- `generateSlotsForTemplate(tenantId, template)` — generowanie **natychmiastowe** dla jednego szablonu (wołane synchronicznie z tras `POST`/`PATCH /schedule-templates`, żeby właścicielka od razu zobaczyła efekt).
+- `generateSlotsFromTemplates()` — generowanie **zbiorcze** po wszystkich tenantach i aktywnych szablonach, wołane z crona (patrz `scheduler.service.ts` niżej); horyzont (`generationHorizonWeeks`) czytany z `tenant.settings.scheduling`, domyślnie `SCHEDULE_GENERATION_DEFAULT_HORIZON_WEEKS` (8 tygodni) jeśli brak w ustawieniach.
 
 ## `booking.service.ts` (rezerwacje)
 
@@ -84,6 +96,7 @@ Zbiór funkcji budujących i wysyłających konkretne wiadomości Messenger (pow
 1. `cleanupExpiredLocks()` (z `slot.service`).
 2. `sendExpiredLockNotifications()` — **jawny no-op** (udokumentowany w kodzie): `cleanupExpiredLocks()` czyści `locked_by_psid` przy wygaśnięciu blokady, więc nie ma wiarygodnego sposobu odpytania "niedawno wygasłe blokady" bez osobnego śledzenia wygaśnięć (np. przez `activity_log`); logika oparta jest na czyszczeniu blokad i maszynie stanów.
 3. `send24hReminders()` / `send2hReminders()` — znajdują rezerwacje `CONFIRMED`, których `slot.start_time` przypada za ~24h/~2h (okno ±5 minut), sprawdzają flagę w `tenant.settings.notifications`, deduplikują przez `activity_log` (`REMINDER_SENT` + `details.booking_id` + `details.type`), wysyłają wiadomość z `MESSAGE_TAG` (poza oknem 24h standardowej odpowiedzi Messenger).
+4. `generateSlotsFromTemplates()` *(dodane 2026-08-03, z `schedule-template.service.ts`)* — dogenerowuje sloty z cyklicznych szablonów grafiku dla wszystkich tenantów, utrzymując rolling horizon; idempotentne (bezpieczne przy powtarzalnym wywołaniu co 5 minut), błędy per-tenant/szablon nie przerywają reszty. Wynik (`slotsGenerated`) dołączany do odpowiedzi `POST /cron/run`.
 
 ## Middleware
 

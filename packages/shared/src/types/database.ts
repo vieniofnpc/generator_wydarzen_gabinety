@@ -59,6 +59,9 @@ export interface TenantSettings {
     maxActiveBookings: number; // Default: 3
     bookingHorizonDays: number; // Default: 30
   };
+  scheduling: {
+    generationHorizonWeeks: number; // Default: 8 - jak daleko w przod auto-generowac sloty z cyklicznych szablonow
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -140,6 +143,32 @@ export interface Staff {
 export interface StaffService {
   staff_id: string; // FK → staff
   service_id: string; // FK → services
+  created_at: string;
+}
+
+// Table: schedule_templates (cykliczne szablony grafiku - godziny pracy tygodniowo)
+export interface ScheduleTemplate {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  service_id: string; // FK → services
+  staff_id: string; // FK → staff
+  day_of_week: number; // 0=niedziela..6=sobota (JS Date.getDay())
+  start_time: string; // HH:MM
+  end_time: string; // HH:MM
+  interval_min: number | null; // null = domyslnie duration_min uslugi
+  active: boolean;
+  deleted_at: string | null; // ISO timestamp - null means not permanently deleted
+  created_at: string;
+}
+
+// Table: schedule_exceptions (wyjatki od szablonu - urlop, dzien wolny)
+export interface ScheduleException {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  staff_id: string | null; // FK → staff; null = dotyczy calego salonu
+  date_from: string; // YYYY-MM-DD
+  date_to: string; // YYYY-MM-DD
+  reason: string | null;
   created_at: string;
 }
 
@@ -249,6 +278,32 @@ export interface CreateStaffInput {
 export interface UpdateStaffInput {
   name?: string;
   active?: boolean;
+}
+
+export interface CreateScheduleTemplateInput {
+  service_id: string;
+  staff_id: string;
+  day_of_week: number; // 0-6
+  start_time: string; // HH:MM
+  end_time: string; // HH:MM
+  interval_min?: number;
+}
+
+export interface UpdateScheduleTemplateInput {
+  service_id?: string;
+  staff_id?: string;
+  day_of_week?: number;
+  start_time?: string;
+  end_time?: string;
+  interval_min?: number | null;
+  active?: boolean;
+}
+
+export interface CreateScheduleExceptionInput {
+  staff_id?: string | null; // brak/null = caly salon
+  date_from: string; // YYYY-MM-DD
+  date_to: string; // YYYY-MM-DD
+  reason?: string;
 }
 
 export interface CreateBookingInput {

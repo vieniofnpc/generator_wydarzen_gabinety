@@ -36,6 +36,9 @@ export const MAX_QUICK_REPLY_TITLE_LENGTH = 20;
 // Data retention (PRD Section 11.3)
 export const DATA_RETENTION_MONTHS = 12;
 
+// Default rolling horizon (in weeks) for auto-generating slots from schedule templates
+export const SCHEDULE_GENERATION_DEFAULT_HORIZON_WEEKS = 8;
+
 // Default tenant settings
 export const DEFAULT_TENANT_SETTINGS = {
   notifications: {
@@ -54,6 +57,9 @@ export const DEFAULT_TENANT_SETTINGS = {
     showPrices: true,
     maxActiveBookings: MAX_ACTIVE_BOOKINGS,
     bookingHorizonDays: BOOKING_HORIZON_DAYS,
+  },
+  scheduling: {
+    generationHorizonWeeks: SCHEDULE_GENERATION_DEFAULT_HORIZON_WEEKS,
   },
 } as const;
 

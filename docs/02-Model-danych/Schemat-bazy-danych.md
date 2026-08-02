@@ -19,10 +19,14 @@ tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
                     │                              └── staff (przypisanie pracownika do slotu, nullable)
                     ├──< customer_state (stan rozmowy bota, PK: tenant_id+psid) ── staff (wybrany pracownik, nullable)
                     ├──< activity_log (historia akcji)
-                    └──< generated_posts (wygenerowane posty FB) >── post_templates (szablony, globalne)
+                    ├──< generated_posts (wygenerowane posty FB) >── post_templates (szablony, globalne)
+                    ├──< schedule_templates (cykliczne szablony grafiku) >── services, staff
+                    └──< schedule_exceptions (urlopy/dni wolne) ── staff (nullable = caly salon)
 ```
 
 > **Multi-pracownik (migracje 005/006, 2026-07-20):** dodano opcjonalną koncepcję pracownika salonu. Slot może (ale nie musi) być przypisany do konkretnego `staff`; klientka wybiera pracownicę w Messengerze tylko gdy usługę wykonuje więcej niż jedna osoba (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]). Pełna kompatybilność wsteczna — salony bez skonfigurowanych pracowników działają jak dotychczas.
+
+> **Cykliczne szablony grafiku (migracja 007, 2026-08-03):** dodano `schedule_templates` (cykliczna reguła tygodniowa: usługa + pracownik + dzień tygodnia + godziny) i `schedule_exceptions` (wyjątki — urlop/dzień wolny, per pracownik lub cały salon). System auto-generuje sloty na rolling horizon (konfigurowalny w `tenants.settings.scheduling`, patrz niżej) reużywając logiki `slot.service.ts::createSlotsBulk`. Szczegóły: [[Warstwa-serwisow-i-middleware]].
 
 ## Tabele
 
@@ -46,9 +50,12 @@ Struktura `settings` (typ `TenantSettings`):
 {
   "notifications": { "confirmation": true, "reminder24h": true, "reminder2h": false, "postVisit": false },
   "copy": { "welcomeMessage": "...", "confirmationMessage": "...", "reminderMessage": "...", "cancellationMessage": "..." },
-  "display": { "showPrices": true, "maxActiveBookings": 3, "bookingHorizonDays": 30 }
+  "display": { "showPrices": true, "maxActiveBookings": 3, "bookingHorizonDays": 30 },
+  "scheduling": { "generationHorizonWeeks": 8 }
 }
 ```
+
+`scheduling.generationHorizonWeeks` — dodane w migracji 007 (backfill istniejących wierszy na `8`); jak daleko w przód CRON auto-generuje sloty z `schedule_templates` (patrz niżej). Edytowalne w panelu (`/settings`, `PATCH /tenant/scheduling`).
 
 ### `users` (właścicielki)
 
@@ -155,6 +162,34 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 
 Używane też do **deduplikacji przypomnień** (sprawdzenie czy `REMINDER_SENT` z danym `booking_id` i typem `24h`/`2h` już istnieje) oraz do czyszczenia wg retencji danych (12 miesięcy, `DATA_RETENTION_MONTHS`).
 
+### `schedule_templates` (cykliczne szablony grafiku, migracja 007)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `service_id` | UUID FK → services | |
+| `staff_id` | UUID FK → staff | Wymagane (jak w `createSlotsBulk`) — brak pojęcia "bez preferencji" na poziomie szablonu |
+| `day_of_week` | SMALLINT, CHECK 0–6 | 0 = niedziela … 6 = sobota (`Date.getDay()`) |
+| `start_time`, `end_time` | TIME, CHECK `end_time > start_time` | Godziny pracy w danym dniu tygodnia |
+| `interval_min` | SMALLINT, nullable | `NULL` = domyślnie `duration_min` usługi |
+| `active` | BOOLEAN default true | Soft-delete: `false` = zatrzymuje przyszłe generowanie, nie kasuje już wygenerowanych slotów |
+| `deleted_at` | TIMESTAMPTZ, nullable | Trwałe usunięcie |
+| `created_at` | TIMESTAMPTZ | |
+
+### `schedule_exceptions` (wyjątki — urlopy, dni wolne, migracja 007)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants | |
+| `staff_id` | UUID FK → staff, nullable | `NULL` = wyjątek dotyczy całego salonu (np. święto) |
+| `date_from`, `date_to` | DATE, CHECK `date_to >= date_from` | Zakres dat (inclusive) |
+| `reason` | VARCHAR(200), nullable | Opcjonalny powód |
+| `created_at` | TIMESTAMPTZ | |
+
+Zapis wyjątku (`schedule-template.service.ts::createScheduleException`) kasuje istniejące sloty `FREE` w zakresie/dla pracownika i blokuje operację, jeśli w zakresie są już sloty `CONFIRMED`.
+
 ### `post_templates` (szablony postów, migracja 003)
 
 Globalne (nie per-tenant), seedowane w migracji: `FB_NEUTRAL_V1`, `FB_SALES_V1`, `FB_SHORT_V1`. Szczegóły struktury: [[Generator-postow-facebook]].
@@ -168,6 +203,8 @@ Per-tenant, powiązane z `template_id` i `service_id`, przechowuje wyrenderowan�
 Kluczowe indeksy obejmują: `tenants.fb_page_id` (unique, partial), `slots(tenant_id, status)`, `slots.lock_expires_at` (partial `WHERE status = 'LOCKED'`), `bookings(tenant_id, status)`, `customers(tenant_id, psid)`, `activity_log(created_at)`. Pełna lista w `supabase/migrations/001_initial_schema.sql`.
 
 Dodane w migracji 005: `staff(tenant_id)`, `staff(tenant_id, active)`, `staff.deleted_at` (partial), `staff_services(service_id)`, `slots.staff_id`, `slots(tenant_id, service_id, staff_id, status)`.
+
+Dodane w migracji 007: `schedule_templates(tenant_id)`, `schedule_templates(tenant_id, active)`, `schedule_templates.deleted_at` (partial), `schedule_templates(service_id, staff_id, day_of_week)`, `schedule_exceptions(tenant_id)`, `schedule_exceptions(tenant_id, staff_id, date_from, date_to)`.
 
 ## Funkcje/triggery SQL
 

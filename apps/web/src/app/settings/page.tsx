@@ -12,6 +12,7 @@ import {
   Group,
   Stack,
   TextInput,
+  NumberInput,
   Button,
   Switch,
   Alert,
@@ -31,6 +32,7 @@ import {
   IconCheck,
   IconBell,
   IconBuilding,
+  IconRepeat,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
@@ -76,6 +78,12 @@ export default function SettingsPage() {
     },
   });
 
+  const schedulingForm = useForm({
+    initialValues: {
+      generationHorizonWeeks: 8,
+    },
+  });
+
   // Track if forms have been initialized to prevent re-initialization
   const formsInitialized = useRef(false);
 
@@ -93,6 +101,9 @@ export default function SettingsPage() {
         reminder24h: data.tenant.settings?.notifications?.reminder24h ?? true,
         reminder2h: data.tenant.settings?.notifications?.reminder2h ?? false,
         postVisit: data.tenant.settings?.notifications?.postVisit ?? false,
+      });
+      schedulingForm.setValues({
+        generationHorizonWeeks: data.tenant.settings?.scheduling?.generationHorizonWeeks ?? 8,
       });
     }
   }, [data]);
@@ -128,6 +139,25 @@ export default function SettingsPage() {
       notifications.show({
         title: 'Sukces',
         message: 'Ustawienia powiadomień zostały zapisane',
+        color: 'green',
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się zapisać ustawień',
+        color: 'red',
+      });
+    },
+  });
+
+  const updateSchedulingMutation = useMutation({
+    mutationFn: apiClient.updateScheduling,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tenant'] });
+      notifications.show({
+        title: 'Sukces',
+        message: 'Ustawienia grafiku zostały zapisane',
         color: 'green',
       });
     },
@@ -355,6 +385,42 @@ export default function SettingsPage() {
                 <Button
                   type="submit"
                   loading={updateNotificationsMutation.isPending}
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  Zapisz ustawienia
+                </Button>
+              </Stack>
+            </form>
+          )}
+        </Paper>
+
+        {/* Recurring schedule generation */}
+        <Paper withBorder p="lg" radius="md">
+          <Group mb="md">
+            <IconRepeat size={20} />
+            <Title order={3}>Cykliczny grafik</Title>
+          </Group>
+
+          {isLoading ? (
+            <Skeleton height={40} />
+          ) : (
+            <form
+              onSubmit={schedulingForm.onSubmit((values) =>
+                updateSchedulingMutation.mutate(values)
+              )}
+            >
+              <Stack>
+                <NumberInput
+                  label="Horyzont generowania terminów (tygodnie)"
+                  description="Jak daleko w przód system ma automatycznie generować terminy z cyklicznych szablonów grafiku"
+                  min={1}
+                  max={26}
+                  {...schedulingForm.getInputProps('generationHorizonWeeks')}
+                />
+
+                <Button
+                  type="submit"
+                  loading={updateSchedulingMutation.isPending}
                   style={{ alignSelf: 'flex-start' }}
                 >
                   Zapisz ustawienia

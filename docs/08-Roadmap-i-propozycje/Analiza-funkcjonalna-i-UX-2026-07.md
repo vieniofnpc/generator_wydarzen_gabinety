@@ -63,7 +63,21 @@ retrofitowania pozniej.
    (`slot.service.ts`), niski koszt budowy, bezposredni wplyw na przychod salonu
    (puste sloty = stracone pieniadze).
 
-3. **Cykliczne szablony grafiku.**
+3. **Cykliczne szablony grafiku.** — ✅ ZREALIZOWANE (2026-08-03)
+
+   Wdrozone: tabele `schedule_templates` (godziny pracy tygodniowo per
+   usluga+pracownik) i `schedule_exceptions` (urlopy/dni wolne — per pracownik
+   lub caly salon), panel `/schedule-templates` (CRUD szablonow i wyjatkow),
+   generowanie natychmiastowe przy zapisie szablonu oraz rolling-horizon w tle
+   przez CRON (`generateSlotsFromTemplates`), horyzont generowania
+   konfigurowalny per salon w Ustawieniach (domyslnie 8 tygodni). Dodanie
+   wyjatku na okres z juz wygenerowanymi wolnymi terminami kasuje je od razu;
+   blokowane, jesli w okresie sa juz potwierdzone wizyty. Szczegoly:
+   [[Schemat-bazy-danych]], [[API-endpointy]], [[Warstwa-serwisow-i-middleware]],
+   [[Struktura-aplikacji-web]].
+
+   Ponizszy opis (pierwotna propozycja) zostawiony jako zapis kontekstu decyzji:
+
    Obecnie sloty tworzy sie recznie/blokowo (`apps/web/src/app/slots/page.tsx`).
    Warto dodac "godziny pracy tygodniowo + wyjatki (urlop, dzien wolny)" i
    auto-generowac sloty na kolejne N tygodni. Realizuje wprost obietnice z briefu

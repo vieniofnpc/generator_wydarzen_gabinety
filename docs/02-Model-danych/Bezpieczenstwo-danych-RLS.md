@@ -13,11 +13,11 @@ Każda tabela domenowa zawiera kolumnę `tenant_id`. Izolacja danych między sal
 1. **Row-Level Security (RLS) w Supabase** — polityki SQL ograniczające wiersze widoczne dla danego `auth.uid()`.
 2. **Filtrowanie w warstwie serwisów backendu** (`apps/api/src/services/*`) — każda funkcja przyjmuje `tenantId` jako pierwszy argument i dokłada `.eq('tenant_id', tenantId)` do zapytań Supabase.
 
-RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, oraz (od migracji 005) `staff`, `staff_services`.
+RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, (od migracji 005) `staff`, `staff_services`, oraz (od migracji 007) `schedule_templates`, `schedule_exceptions`.
 
 ## Wzorzec polityk RLS
 
-Standardowy wzorzec (np. dla `services`, `slots`, `bookings`, `customers`, `customer_state`, `staff`):
+Standardowy wzorzec (np. dla `services`, `slots`, `bookings`, `customers`, `customer_state`, `staff`, `schedule_templates`, `schedule_exceptions`):
 
 ```sql
 CREATE POLICY "Users can manage own tenant X"

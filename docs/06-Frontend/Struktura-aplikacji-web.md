@@ -22,14 +22,15 @@ Zobacz też: [[Stack-technologiczny-i-struktura-repo]], [[API-endpointy]]
 | `/services` | `services/page.tsx` | Katalog zabiegów (CRUD, soft-delete/restore). |
 | `/staff` | `staff/page.tsx` | **(2026-07-20)** Zarządzanie pracownicami — CRUD (analogiczny do `/services`) + modal "Zarządzaj zabiegami" do przypisywania usług danej pracownicy (`staff_services`). |
 | `/slots` | `slots/page.tsx` | Zarządzanie terminami (pojedyncze i masowe tworzenie), od 2026-07-20 z wymaganym wyborem pracownicy (filtrowanym do kwalifikowanych dla wybranej usługi) oraz filtrem/kolumną pracownicy. |
-| `/settings` | `settings/page.tsx` | Dane salonu, powiadomienia, integracja z Facebook. |
+| `/schedule-templates` | `schedule-templates/page.tsx` | **(2026-08-03)** Cykliczne szablony grafiku — sekcja "Szablony tygodniowe" (CRUD, karty pogrupowane po usłudze+pracownicy, z tabami aktywne/usunięte jak `/staff`) i sekcja "Wyjątki" (tabela urlopów/dni wolnych, per pracownik lub cały salon). Zapis szablonu od razu generuje sloty (odpowiedź API zwraca `generated: N`, pokazywane w powiadomieniu). |
+| `/settings` | `settings/page.tsx` | Dane salonu, powiadomienia, integracja z Facebook, **(2026-08-03)** horyzont generowania cyklicznego grafiku (`generationHorizonWeeks`). |
 
-Każda sekcja panelu (`bookings`, `services`, `staff`, `slots`, `settings`) ma własny `layout.tsx` osadzający `AppShellLayout`.
+Każda sekcja panelu (`bookings`, `services`, `staff`, `slots`, `schedule-templates`, `settings`) ma własny `layout.tsx` osadzający `AppShellLayout`.
 
 ## Layout panelu — `components/layout/AppShell.tsx`
 
 - Nagłówek z logo, przełącznikiem motywu (jasny/ciemny, Mantine `useMantineColorScheme`) i menu użytkownika (ustawienia, wylogowanie).
-- Boczna nawigacja (`navItems`): Dashboard, Kalendarz, Wizyty, Zabiegi, Pracownicy, Terminy, Ustawienia — z ikonami `@tabler/icons-react`.
+- Boczna nawigacja (`navItems`): Dashboard, Kalendarz, Wizyty, Zabiegi, Pracownicy, Terminy, **Grafik** *(2026-08-03, `/schedule-templates`)*, Ustawienia — z ikonami `@tabler/icons-react`.
 - Responsywność: burger menu na mobile (`useDisclosure`, `useMediaQuery`), automatyczne zamykanie sidebaru po nawigacji.
 - Wskaźnik statusu połączenia z Facebookiem w stopce sidebaru (`tenant.fb_connected`).
 
@@ -49,7 +50,7 @@ Każda strona pobiera dane przez `useQuery`/`useMutation` z `@tanstack/react-que
 ## Klient API — `lib/api.ts`
 
 - Funkcja bazowa `api<T>(endpoint, options)` — dokłada JWT z sesji Supabase (`supabase.auth.getSession()`) jako `Authorization: Bearer`, uderza w `NEXT_PUBLIC_API_URL + /api/v1<endpoint>`.
-- `apiClient` — typowany fasadowy obiekt z metodami dla każdego zasobu (auth, tenant, services, staff, slots, bookings, dashboard, posts) — mapuje 1:1 na endpointy opisane w [[API-endpointy]].
+- `apiClient` — typowany fasadowy obiekt z metodami dla każdego zasobu (auth, tenant, services, staff, slots, schedule-templates, schedule-exceptions, bookings, dashboard, posts) — mapuje 1:1 na endpointy opisane w [[API-endpointy]].
 - Błędy: jeśli `response.ok` jest `false`, rzuca `Error` z komunikatem z `error.message` odpowiedzi API.
 
 ## Autentykacja po stronie frontendu

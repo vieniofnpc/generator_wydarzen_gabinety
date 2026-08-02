@@ -32,6 +32,7 @@ import {
   IconLogout,
   IconBrandFacebook,
   IconUsers,
+  IconRepeat,
 } from '@tabler/icons-react';
 import { createClient } from '@/lib/supabase';
 import { useAppStore } from '@/lib/store';
@@ -49,6 +50,7 @@ const navItems: NavItem[] = [
   { label: 'Zabiegi', href: '/services', icon: IconScissors },
   { label: 'Pracownicy', href: '/staff', icon: IconUsers },
   { label: 'Terminy', href: '/slots', icon: IconCalendar },
+  { label: 'Grafik', href: '/schedule-templates', icon: IconRepeat },
   { label: 'Ustawienia', href: '/settings', icon: IconSettings },
 ];
 

@@ -31,6 +31,7 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 | GET | `/` | Dane własnego tenanta (bez `fb_access_token`, z flagą `fb_connected`). |
 | PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `google_maps_link`, `is_test_mode`). |
 | PATCH | `/notifications` | Aktualizacja ustawień powiadomień (`confirmation`, `reminder24h`, `reminder2h`, `postVisit`). |
+| PATCH | `/scheduling` | Aktualizacja ustawień grafiku (`generationHorizonWeeks`, 1–26, domyślnie 8) — jak daleko w przód CRON auto-generuje sloty z `schedule_templates`. |
 | POST | `/facebook/connect` | Podłączenie strony FB: wymiana tokenu na długożyjący, pobranie tokenu strony, zapis (szyfrowany), konfiguracja profilu Messenger (Get Started + menu) i subskrypcja webhooka. |
 | POST | `/facebook/disconnect` | Odłączenie strony FB (czyści `fb_page_id`, `fb_access_token`). |
 
@@ -71,6 +72,30 @@ Dodane wraz z funkcją multi-pracownik (migracja 005, 2026-07-20).
 | POST | `/` | Utworzenie pojedynczego slotu. Wymaga `staff_id` (walidowane jako przypisana do `service_id` przez `staff_services` — inaczej `STAFF_NOT_QUALIFIED`). |
 | POST | `/bulk` | Masowe tworzenie slotów: `service_id`, `staff_id` (wymagany, walidowany jak wyżej), `date` (YYYY-MM-DD), `start_time`/`end_time` (HH:MM), `interval_min?`. Generuje sloty co `interval_min` (domyślnie = czas trwania zabiegu). |
 | DELETE | `/:id` | Usunięcie slotu (blokowane dla statusu `CONFIRMED` — `SLOT_CONFIRMED`). |
+
+## `/api/v1/schedule-templates` (wymaga auth) — cykliczne szablony grafiku
+
+Dodane wraz z funkcją cyklicznych szablonów grafiku (migracja 007, 2026-08-03). Analogiczny CRUD/soft-delete jak `/staff`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?filter=active\|deleted\|all&service_id&staff_id` | Lista szablonów (domyślnie `all`), z dołączoną nazwą usługi i pracownicy. |
+| GET | `/:id` | Pojedynczy szablon. |
+| POST | `/` | Utworzenie szablonu (`service_id`, `staff_id`, `day_of_week` 0–6, `start_time`/`end_time` HH:MM, `interval_min?`). Waliduje usługę i kwalifikację pracownicy (`STAFF_NOT_QUALIFIED`) jak `/slots/bulk`. **Od razu synchronicznie generuje sloty** dla bieżącego horyzontu i zwraca `generated: N`. |
+| PATCH | `/:id` | Aktualizacja; ponownie generuje sloty dla horyzontu (jeśli szablon jest aktywny), zwraca `generated: N`. |
+| DELETE | `/:id` | Soft-delete (`active = false`) — zatrzymuje przyszłe generowanie, **nie kasuje** już wygenerowanych slotów. |
+| POST | `/:id/restore` | Przywrócenie soft-deleted szablonu. |
+| DELETE | `/:id/permanent` | Trwałe usunięcie, wymaga wcześniejszego soft-delete. |
+
+## `/api/v1/schedule-exceptions` (wymaga auth) — wyjątki (urlopy, dni wolne)
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/` | Lista wyjątków, z dołączoną nazwą pracownicy. |
+| POST | `/` | Utworzenie wyjątku (`staff_id?` — brak/`null` = cały salon, `date_from`, `date_to`, `reason?`). Blokowane (`HAS_CONFIRMED_BOOKINGS`), jeśli w zakresie są już potwierdzone wizyty; w przeciwnym razie kasuje istniejące wolne (`FREE`) sloty w zakresie. |
+| DELETE | `/:id` | Usunięcie wyjątku (twarde — brak soft-delete, wpis jest tani do odtworzenia). |
+
+Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 
 ## `/api/v1/bookings` (wymaga auth) — rezerwacje
 
@@ -113,7 +138,7 @@ Szczegóły: [[Integracja-Facebook-Messenger]].
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/cron/run` | Uruchamia zadania: czyszczenie wygasłych blokad, wysyłka przypomnień 24h/2h. W produkcji wymaga `Authorization: Bearer <CRON_SECRET>`. Wywoływane przez Vercel Cron co 5 minut. |
+| POST | `/cron/run` | Uruchamia zadania: czyszczenie wygasłych blokad, wysyłka przypomnień 24h/2h, dogenerowanie slotów z cyklicznych szablonów grafiku (rolling horizon). W produkcji wymaga `Authorization: Bearer <CRON_SECRET>`. Wywoływane przez Vercel Cron co 5 minut. |
 | GET | `/cron/health` | Health check dla crona. |
 
 Szczegóły: [[Uruchomienie-i-wdrozenie]].
