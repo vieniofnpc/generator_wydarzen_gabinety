@@ -23,11 +23,10 @@ import {
   transitionState,
   resetState,
   clearState,
+  getSlotOffset,
+  setSlotOffset,
 } from './bot-state.service.js';
 import * as messenger from './bot-messenger.service.js';
-
-// Pagination state (in-memory, per user)
-const slotPagination = new Map<string, number>();
 
 /**
  * Main handler for incoming Messenger events
@@ -153,7 +152,7 @@ async function handleGetStarted(
 
   // Reset state
   await resetState(tenant.id, psid);
-  slotPagination.delete(psid);
+  await setSlotOffset(tenant.id, psid, 0);
 
   // Send welcome message
   await messenger.sendWelcome(accessToken, psid, profile.first_name);
@@ -198,7 +197,7 @@ async function handleBookStart(
 
   // Transition to SELECT_SERVICE state
   await transitionState(tenant.id, psid, 'SELECT_SERVICE');
-  slotPagination.delete(psid);
+  await setSlotOffset(tenant.id, psid, 0);
 }
 
 /**
@@ -262,7 +261,7 @@ async function proceedToSlotSelection(
   staffId: string | null
 ): Promise<void> {
   // Reset pagination
-  slotPagination.set(psid, 0);
+  await setSlotOffset(tenant.id, psid, 0);
 
   // Get available slots
   const slots = await getAvailableSlots(tenant.id, serviceId, staffId, 6);
@@ -356,7 +355,7 @@ async function handleConfirmBookingInternal(
 
     // Clear state
     await clearState(tenant.id, psid);
-    slotPagination.delete(psid);
+    await setSlotOffset(tenant.id, psid, 0);
 
     // Transition to BOOKED state
     await transitionState(tenant.id, psid, 'BOOKED');
@@ -447,9 +446,9 @@ async function handleMoreSlots(
   }
 
   // Increment pagination offset
-  const currentOffset = slotPagination.get(psid) ?? 0;
+  const currentOffset = await getSlotOffset(tenant.id, psid);
   const newOffset = currentOffset + 5;
-  slotPagination.set(psid, newOffset);
+  await setSlotOffset(tenant.id, psid, newOffset);
 
   // Get next page of slots
   const slots = await getAvailableSlots(

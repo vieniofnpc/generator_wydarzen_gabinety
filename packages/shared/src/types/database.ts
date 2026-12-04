@@ -191,6 +191,7 @@ export interface CustomerStateRecord {
   selected_service_id: string | null;
   selected_staff_id: string | null;
   selected_slot_id: string | null;
+  slot_offset?: number; // pagination offset for slot list
   updated_at: string;
 }
 

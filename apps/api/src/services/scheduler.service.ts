@@ -28,6 +28,12 @@ export async function runScheduledTasks(): Promise<{
     locksCleanedUp = await cleanupExpiredLocks();
     console.log(`Cleaned up ${locksCleanedUp} expired locks`);
 
+    // 1b. Purge old webhook idempotency records (keep 2 days)
+    await supabaseAdmin
+      .from('processed_webhook_events')
+      .delete()
+      .lt('created_at', new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString());
+
     // 2. Send expired lock notifications
     await sendExpiredLockNotifications();
 

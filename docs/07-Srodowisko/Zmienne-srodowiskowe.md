@@ -13,7 +13,7 @@ Zobacz też: [[Uruchomienie-i-wdrozenie]], [[Bezpieczenstwo-danych-RLS]]
 | `PORT` | nie (domyślnie `3001`) | Port serwera Fastify |
 | `HOST` | nie (domyślnie `0.0.0.0`) | Adres nasłuchu |
 | `NODE_ENV` | nie (domyślnie `development`) | `development` / `production` / `test` |
-| `WEB_URL` | nie (domyślnie `http://localhost:3000`) | Używany m.in. jako `emailRedirectTo` przy rejestracji |
+| `WEB_URL` | produkcja: tak (`https://slotbot.pl`) | Źródło dozwolonego origin w CORS oraz `emailRedirectTo` przy rejestracji |
 | `SUPABASE_URL` | tak | URL projektu Supabase |
 | `SUPABASE_ANON_KEY` | tak | Klucz anonimowy (respektuje RLS) |
 | `SUPABASE_SERVICE_ROLE_KEY` | tak | Klucz serwisowy (omija RLS) — używany przez większość serwisów backendu |
@@ -21,7 +21,7 @@ Zobacz też: [[Uruchomienie-i-wdrozenie]], [[Bezpieczenstwo-danych-RLS]]
 | `FB_APP_SECRET` | tak | Sekret aplikacji — do walidacji podpisu webhooka i wymiany tokenów |
 | `FB_VERIFY_TOKEN` | tak | Token weryfikacji webhooka (ustawiany też w panelu Meta for Developers) |
 | `ENCRYPTION_KEY` | tak, dokładnie 32 znaki | Klucz AES-256-GCM do szyfrowania tokenów FB w bazie |
-| `CRON_SECRET` | tylko produkcja (czytany bezpośrednio z `process.env`, poza schematem Zod) | Chroni `/cron/run` przed nieautoryzowanym wywołaniem |
+| `CRON_SECRET` | tak w produkcji (min. 16 znaków; walidowany w schemacie Zod) | Chroni `/cron/run` przed nieautoryzowanym wywołaniem |
 
 Brak dowolnej z wymaganych zmiennych powoduje wypisanie błędów walidacji i **zatrzymanie procesu** (`process.exit(1)`) przy starcie.
 

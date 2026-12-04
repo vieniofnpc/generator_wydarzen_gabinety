@@ -211,3 +211,31 @@ export async function clearState(tenantId: string, psid: string): Promise<void> 
 export function getValidNextStates(currentState: CustomerState): CustomerState[] {
   return (VALID_STATE_TRANSITIONS[currentState] ?? []) as CustomerState[];
 }
+
+/**
+ * Gets slot list pagination offset (persisted, safe for serverless)
+ */
+export async function getSlotOffset(tenantId: string, psid: string): Promise<number> {
+  const { data } = await supabaseAdmin
+    .from('customer_state')
+    .select('slot_offset')
+    .eq('tenant_id', tenantId)
+    .eq('psid', psid)
+    .single();
+  return (data as { slot_offset?: number } | null)?.slot_offset ?? 0;
+}
+
+/**
+ * Sets slot list pagination offset
+ */
+export async function setSlotOffset(
+  tenantId: string,
+  psid: string,
+  offset: number
+): Promise<void> {
+  await supabaseAdmin
+    .from('customer_state')
+    .update({ slot_offset: offset })
+    .eq('tenant_id', tenantId)
+    .eq('psid', psid);
+}

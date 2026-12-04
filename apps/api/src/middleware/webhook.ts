@@ -4,6 +4,7 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { validateWebhookSignature } from '../lib/facebook.js';
+import { supabaseAdmin } from '../lib/supabase.js';
 
 /**
  * Middleware to validate Facebook webhook signature
@@ -12,10 +13,8 @@ export async function validateFacebookSignature(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
-  console.log('[WEBHOOK] Signature validation started');
   const signature = request.headers['x-hub-signature-256'] as string | undefined;
   const rawBody = (request as any).rawBody;
-  console.log('[WEBHOOK] Has signature:', !!signature, '| Has rawBody:', !!rawBody);
 
   if (!rawBody) {
     return reply.status(400).send({
@@ -35,25 +34,21 @@ export async function validateFacebookSignature(
   }
 }
 
-// Store processed message IDs for idempotency (in-memory, clears on restart)
-const processedMessages = new Set<string>();
-const MAX_PROCESSED_SIZE = 10000;
-
 /**
- * Checks if a message has already been processed (idempotency)
+ * Atomically claims a webhook event for processing (idempotency shared across
+ * serverless instances). Returns true if this call is the first to see the
+ * event, false if it was already processed.
  */
-export function isMessageProcessed(messageId: string): boolean {
-  return processedMessages.has(messageId);
-}
+export async function claimWebhookEvent(eventId: string): Promise<boolean> {
+  const { error } = await supabaseAdmin
+    .from('processed_webhook_events')
+    .insert({ event_id: eventId });
 
-/**
- * Marks a message as processed
- */
-export function markMessageProcessed(messageId: string): void {
-  // Prevent memory leak by clearing old entries
-  if (processedMessages.size >= MAX_PROCESSED_SIZE) {
-    const entries = Array.from(processedMessages);
-    entries.slice(0, MAX_PROCESSED_SIZE / 2).forEach((id) => processedMessages.delete(id));
-  }
-  processedMessages.add(messageId);
+  if (!error) return true;
+  // 23505 = unique_violation -> duplicate delivery
+  if (error.code === '23505') return false;
+
+  // On unexpected DB errors prefer processing (possible duplicate) over dropping
+  console.error('Webhook idempotency check failed:', error.message);
+  return true;
 }
