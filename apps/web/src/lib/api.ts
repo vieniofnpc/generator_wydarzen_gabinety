@@ -4,7 +4,13 @@
 
 import { createClient } from './supabase';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:3001');
+
+if (!API_URL && typeof window !== 'undefined') {
+  console.error('NEXT_PUBLIC_API_URL is not set');
+}
 
 type RequestMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 

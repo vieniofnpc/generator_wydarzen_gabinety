@@ -24,11 +24,19 @@ const envSchema = z.object({
   FB_APP_SECRET: z.string().min(1),
   FB_VERIFY_TOKEN: z.string().min(1),
 
+  // Cron (required in production; used by Supabase pg_cron to call /cron/run)
+  CRON_SECRET: z.string().min(16).optional(),
+
   // Encryption
   ENCRYPTION_KEY: z.string().length(32),
 });
 
-const parsed = envSchema.safeParse(process.env);
+const parsed = envSchema
+  .refine((e) => e.NODE_ENV !== 'production' || !!e.CRON_SECRET, {
+    message: 'CRON_SECRET is required in production',
+    path: ['CRON_SECRET'],
+  })
+  .safeParse(process.env);
 
 if (!parsed.success) {
   console.error('❌ Invalid environment variables:');

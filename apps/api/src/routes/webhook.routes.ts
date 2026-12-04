@@ -6,8 +6,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { env } from '../config/env.js';
 import {
   validateFacebookSignature,
-  isMessageProcessed,
-  markMessageProcessed,
+  claimWebhookEvent,
 } from '../middleware/webhook.js';
 import { handleMessengerEvent } from '../services/bot-handler.service.js';
 import type { MessengerWebhookEvent } from '@slotbot/shared';
@@ -36,23 +35,18 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
 
   // Webhook events (POST from Facebook)
   // Raw body (needed for signature validation in validateFacebookSignature) is
-  // captured globally by the custom content-type parser in index.ts, not via
+  // captured globally by the custom content-type parser in app.ts, not via
   // route config.
   fastify.post('/messenger', {
     preHandler: validateFacebookSignature,
   }, async (request, reply) => {
-    console.log('[WEBHOOK] POST /messenger received');
-    console.log('[WEBHOOK] Body:', JSON.stringify(request.body, null, 2));
-
     const body = request.body as MessengerWebhookEvent;
 
-    // Must respond 200 immediately (Facebook requirement)
-    reply.send('EVENT_RECEIVED');
-
-    // Process events asynchronously
+    // Serverless: the function may be frozen right after the response is sent,
+    // so events are processed BEFORE replying (Facebook allows ~20s).
     if (body.object !== 'page') {
       console.log('[WEBHOOK] Ignoring non-page object:', body.object);
-      return;
+      return reply.send('EVENT_RECEIVED');
     }
 
     for (const entry of body.entry) {
@@ -65,11 +59,10 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
 
           // Idempotency check
           const messageId = event.message?.mid || event.postback?.mid || `${event.timestamp}`;
-          if (isMessageProcessed(messageId)) {
+          if (!(await claimWebhookEvent(`${pageId}:${senderPsid}:${messageId}`))) {
             console.log(`Skipping duplicate message: ${messageId}`);
             continue;
           }
-          markMessageProcessed(messageId);
 
           try {
             // Determine event type and extract data
@@ -111,5 +104,7 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
     }
+
+    return reply.send('EVENT_RECEIVED');
   });
 };

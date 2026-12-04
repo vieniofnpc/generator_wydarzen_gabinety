@@ -37,38 +37,40 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 5. `005_add_staff.sql` — tabele `staff`, `staff_services`, kolumna `slots.staff_id` i `customer_state.selected_staff_id` (funkcja multi-pracownik).
 6. `006_add_select_staff_state.sql` — wartość `SELECT_STAFF` w enumie `customer_state_status` (osobna migracja, bo Postgres nie pozwala użyć nowo dodanej wartości enuma w tej samej transakcji, w której ją dodano).
 
+7. `007_add_schedule_templates.sql` — cykliczne szablony grafiku i wyjątki (urlopy/dni wolne).
+8. `008_serverless_hardening.sql` — RLS na `post_templates`, `search_path` funkcji, tabela `processed_webhook_events` (idempotencja webhooka współdzielona między instancjami serverless), kolumna `customer_state.slot_offset` (paginacja slotów zamiast stanu w pamięci).
+
 Szczegóły schematu: [[Schemat-bazy-danych]].
 
-## Wdrożenie — Vercel (`vercel.json`)
+## Wdrożenie — Vercel (dwa projekty)
 
-Aplikacja jest wdrażana jako **jeden projekt Vercel** obsługujący dwa buildy:
+Monorepo jest wdrażane jako **dwa projekty Vercel** z tego samego repozytorium:
 
-- `apps/web` → build `@vercel/next` (strony Next.js).
-- `apps/api` → build `@vercel/node` (Fastify jako funkcja serverless, `maxLambdaSize: 50mb`).
+| Projekt | Root Directory | Domena | Konfiguracja |
+|---|---|---|---|
+| web (Next.js) | `apps/web` | `slotbot.pl` | `apps/web/vercel.json` |
+| api (Fastify) | `apps/api` | `api.slotbot.pl` | `apps/api/vercel.json` |
 
-### Routing
+- Oba projekty budują najpierw `@slotbot/shared` (`pnpm --filter @slotbot/shared build`). W ustawieniach projektów włączone **"Include source files outside of the Root Directory"**.
+- API: aplikację buduje `apps/api/src/app.ts` (`buildApp()`); `apps/api/api/index.ts` to funkcja Vercela, do której `rewrites` kieruje cały ruch. `src/index.ts` służy tylko do pracy lokalnej (`fastify.listen`).
+- Web woła API pod `NEXT_PUBLIC_API_URL=https://api.slotbot.pl`. CORS w API dopuszcza wyłącznie `WEB_URL` (`https://slotbot.pl`).
+- DNS domeny `slotbot.pl` jest zarządzany przez Vercel (nameservery Vercel).
 
-| Wzorzec ścieżki | Cel |
-|---|---|
-| `/api/(.*)` | `apps/api/dist/index.js` |
-| `/webhook/(.*)` | `apps/api/dist/index.js` |
-| `/cron/(.*)` | `apps/api/dist/index.js` |
-| `/(.*)` (reszta) | `apps/web` |
+### Webhook Messengera na serverless
 
-Backend jest eksportowany jako handler serverless zgodny z Vercel (`export default async function handler(req, res)` w `apps/api/src/index.ts`), oprócz standardowego `fastify.listen` używanego lokalnie.
+Zdarzenia są przetwarzane **przed** odpowiedzią `EVENT_RECEIVED` (funkcja może zostać zamrożona po wysłaniu odpowiedzi). Idempotencję zapewnia tabela `processed_webhook_events`, czyszczona przez cron (wpisy starsze niż 2 dni).
 
-### CRON
+### CRON — Supabase pg_cron (plan Vercel Hobby)
 
-```json
-"crons": [{ "path": "/cron/run", "schedule": "*/5 * * * *" }]
-```
+Vercel Hobby dopuszcza crony tylko raz dziennie, dlatego `/cron/run` jest wywoływany co 5 minut z **Supabase `pg_cron` + `pg_net`** (POST z nagłówkiem `Authorization: Bearer <CRON_SECRET>`). Endpoint uruchamia `runScheduledTasks()` (czyszczenie blokad, przypomnienia 24h/2h, generowanie slotów z szablonów, czyszczenie idempotencji). W produkcji `CRON_SECRET` jest wymagany — brak lub zły sekret = `401`. Patrz [[Zmienne-srodowiskowe]] i [[Warstwa-serwisow-i-middleware]].
 
-Vercel wywołuje `POST /cron/run` co 5 minut — uruchamia `runScheduledTasks()` (czyszczenie wygasłych blokad slotów, wysyłka przypomnień 24h/2h). W produkcji endpoint wymaga `Authorization: Bearer <CRON_SECRET>` — patrz [[Zmienne-srodowiskowe]] i [[Warstwa-serwisow-i-middleware]].
+### TO DO
 
-### CORS w produkcji
-
-Dozwolone origin: domeny pasujące do `*.vercel.app` oraz `*.slotbot.app` (`apps/api/src/index.ts`).
+- [ ] Po przejściu na plan **Vercel Pro**: włączyć w Supabase Auth **Leaked Password Protection** (Auth → Providers/Password security; niedostępne na planie Hobby/Free).
+- [ ] Po przejściu na plan Pro: rozważyć natywny Vercel Cron (co 5 min) zamiast `pg_cron`.
+- [ ] Przejście aplikacji Facebook z trybu Development na Live (App Review).
+- [ ] Dodać testy automatyczne (obecnie brak plików `*.test.ts`; `pnpm test` używa `--passWithNoTests`).
 
 ## Webhook Facebooka po wdrożeniu
 
-Po wdrożeniu na docelową domenę należy w panelu Meta for Developers ustawić URL webhooka na `https://<domena>/webhook/messenger` oraz token weryfikacyjny zgodny z `FB_VERIFY_TOKEN`. Szczegóły integracji: [[Integracja-Facebook-Messenger]].
+Po wdrożeniu na docelową domenę należy w panelu Meta for Developers ustawić URL webhooka na `https://api.slotbot.pl/webhook/messenger` oraz token weryfikacyjny zgodny z `FB_VERIFY_TOKEN`. Szczegóły integracji: [[Integracja-Facebook-Messenger]].
