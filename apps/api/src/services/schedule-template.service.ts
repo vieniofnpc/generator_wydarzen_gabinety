@@ -120,6 +120,7 @@ export async function createScheduleTemplate(
       start_time: input.start_time,
       end_time: input.end_time,
       interval_min: input.interval_min ?? null,
+      horizon_weeks: input.horizon_weeks ?? null,
       active: true,
     })
     .select()
@@ -408,7 +409,7 @@ async function generateSlotsForTemplateWithContext(
 
   let generated = 0;
   const start = getStartOfDay();
-  const end = addDays(start, horizonWeeks * 7);
+  const end = addDays(start, (template.horizon_weeks ?? horizonWeeks) * 7);
 
   for (let d = start; d < end; d = addDays(d, 1)) {
     if (d.getDay() !== template.day_of_week) continue;

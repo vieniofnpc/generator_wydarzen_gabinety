@@ -158,6 +158,7 @@ export interface ScheduleTemplate {
   start_time: string; // HH:MM
   end_time: string; // HH:MM
   interval_min: number | null; // null = domyslnie duration_min uslugi
+  horizon_weeks: number | null; // null = domyslnie z ustawien salonu (generationHorizonWeeks)
   active: boolean;
   deleted_at: string | null; // ISO timestamp - null means not permanently deleted
   created_at: string;
@@ -291,6 +292,7 @@ export interface CreateScheduleTemplateInput {
   start_time: string; // HH:MM
   end_time: string; // HH:MM
   interval_min?: number;
+  horizon_weeks?: number | null;
 }
 
 export interface UpdateScheduleTemplateInput {
@@ -300,6 +302,7 @@ export interface UpdateScheduleTemplateInput {
   start_time?: string;
   end_time?: string;
   interval_min?: number | null;
+  horizon_weeks?: number | null;
   active?: boolean;
 }
 

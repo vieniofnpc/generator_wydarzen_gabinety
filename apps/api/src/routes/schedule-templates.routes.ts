@@ -20,10 +20,12 @@ import {
 const createScheduleTemplateSchema = z.object({
   service_id: z.string().uuid(),
   staff_id: z.string().uuid(),
-  day_of_week: z.number().int().min(0).max(6),
+  // One template is created per selected day
+  days_of_week: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   start_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)'),
   end_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)'),
   interval_min: z.number().int().min(5).max(480).optional(),
+  horizon_weeks: z.number().int().min(1).max(26).nullable().optional(),
 });
 
 const updateScheduleTemplateSchema = z.object({
@@ -33,6 +35,7 @@ const updateScheduleTemplateSchema = z.object({
   start_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)').optional(),
   end_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)').optional(),
   interval_min: z.number().int().min(5).max(480).nullable().optional(),
+  horizon_weeks: z.number().int().min(1).max(26).nullable().optional(),
   active: z.boolean().optional(),
 });
 
@@ -89,12 +92,23 @@ export const scheduleTemplatesRoutes: FastifyPluginAsync = async (fastify) => {
       const tenantId = getTenantId(request);
       const body = createScheduleTemplateSchema.parse(request.body);
 
-      const template = await createScheduleTemplate(tenantId, body);
-      const generated = await generateSlotsForTemplate(tenantId, template);
+      const { days_of_week, ...templateInput } = body;
+      const days = [...new Set(days_of_week)].sort((a, b) => a - b);
+
+      const templates = [];
+      let generated = 0;
+      for (const day of days) {
+        const template = await createScheduleTemplate(tenantId, {
+          ...templateInput,
+          day_of_week: day,
+        });
+        generated += await generateSlotsForTemplate(tenantId, template);
+        templates.push(template);
+      }
 
       return reply.status(201).send({
         success: true,
-        data: { template, generated },
+        data: { template: templates[0], templates, generated },
       });
     } catch (error) {
       if (error instanceof z.ZodError) {
