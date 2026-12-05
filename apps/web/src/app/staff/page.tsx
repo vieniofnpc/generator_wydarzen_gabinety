@@ -43,6 +43,7 @@ import { apiClient } from '@/lib/api';
 
 interface StaffFormValues {
   name: string;
+  service_ids: string[];
 }
 
 function StaffCard({
@@ -131,6 +132,18 @@ function StaffCard({
         </Group>
       </Group>
 
+      <Group gap={6}>
+        {(staff.services ?? []).length === 0 ? (
+          <Text size="sm" c="dimmed">Brak przypisanych zabiegów</Text>
+        ) : (
+          (staff.services as Array<{ id: string; name: string }>).map((service) => (
+            <Badge key={service.id} variant="light" color="pink" size="sm">
+              {service.name}
+            </Badge>
+          ))
+        )}
+      </Group>
+
       {/* Permanent Delete Confirmation Modal */}
       <Modal
         opened={confirmPermanentDelete}
@@ -178,6 +191,7 @@ export default function StaffPage() {
   const form = useForm<StaffFormValues>({
     initialValues: {
       name: '',
+      service_ids: [],
     },
     validate: {
       name: (value) => (value.length >= 2 ? null : 'Nazwa jest za krótka'),
@@ -200,7 +214,7 @@ export default function StaffPage() {
   const { data: servicesData, isLoading: servicesLoading } = useQuery({
     queryKey: ['services', 'active'],
     queryFn: () => apiClient.getServices('active'),
-    enabled: servicesModalOpened,
+    enabled: servicesModalOpened || (modalOpened && !editingStaff),
   });
 
   // Current service assignments for the staff member being managed
@@ -238,8 +252,8 @@ export default function StaffPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, values }: { id: string; values: Partial<StaffFormValues> }) =>
-      apiClient.updateStaff(id, values),
+    mutationFn: ({ id, values }: { id: string; values: StaffFormValues }) =>
+      apiClient.updateStaff(id, { name: values.name }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['staff'] });
       notifications.show({
@@ -341,7 +355,7 @@ export default function StaffPage() {
 
   const handleEdit = (staff: any) => {
     setEditingStaff(staff);
-    form.setValues({ name: staff.name });
+    form.setValues({ name: staff.name, service_ids: [] });
     openModal();
   };
 
@@ -490,6 +504,26 @@ export default function StaffPage() {
               required
               {...form.getInputProps('name')}
             />
+
+            {!editingStaff && (
+              services.length === 0 ? (
+                <Text size="sm" c="dimmed">
+                  Nie masz jeszcze zabiegów — zabiegi możesz przypisać później.
+                </Text>
+              ) : (
+                <Checkbox.Group
+                  label="Zabiegi, które wykonuje"
+                  description="Możesz je też zmienić później w „Zarządzaj zabiegami”"
+                  {...form.getInputProps('service_ids')}
+                >
+                  <Stack gap="xs" mt="xs">
+                    {services.map((service: any) => (
+                      <Checkbox key={service.id} value={service.id} label={service.name} />
+                    ))}
+                  </Stack>
+                </Checkbox.Group>
+              )
+            )}
 
             <Group justify="flex-end" mt="md">
               <Button variant="subtle" onClick={handleModalClose}>

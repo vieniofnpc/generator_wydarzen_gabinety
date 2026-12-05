@@ -279,6 +279,7 @@ export interface BulkCreateSlotsInput {
 
 export interface CreateStaffInput {
   name: string;
+  service_ids?: string[]; // zabiegi przypisane od razu przy tworzeniu
 }
 
 export interface UpdateStaffInput {

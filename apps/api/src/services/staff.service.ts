@@ -92,6 +92,24 @@ export async function createStaff(
   tenantId: string,
   input: CreateStaffInput
 ): Promise<Staff> {
+  const serviceIds = [...new Set(input.service_ids ?? [])];
+
+  // Validate services BEFORE creating the staff member so a bad id leaves no orphan
+  if (serviceIds.length > 0) {
+    const { data: services, error: servicesError } = await supabaseAdmin
+      .from('services')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .in('id', serviceIds);
+
+    if (servicesError) {
+      throw new Error(`Failed to validate services: ${servicesError.message}`);
+    }
+    if (!services || services.length !== serviceIds.length) {
+      throw new Error('One or more services not found for this tenant');
+    }
+  }
+
   const { data, error } = await supabaseAdmin
     .from('staff')
     .insert({
@@ -106,7 +124,53 @@ export async function createStaff(
     throw new Error(`Failed to create staff: ${error?.message}`);
   }
 
+  if (serviceIds.length > 0) {
+    const { error: insertError } = await supabaseAdmin
+      .from('staff_services')
+      .insert(serviceIds.map((serviceId) => ({ staff_id: data.id, service_id: serviceId })));
+
+    if (insertError) {
+      // Roll back so the user can retry without a duplicate staff member
+      await supabaseAdmin.from('staff').delete().eq('id', data.id);
+      throw new Error(`Failed to assign services: ${insertError.message}`);
+    }
+  }
+
   return data as Staff;
+}
+
+/**
+ * Adds a `services` list ({id, name}) to each staff member for display
+ */
+export async function attachServices<T extends { id: string }>(
+  staff: T[]
+): Promise<Array<T & { services: Array<{ id: string; name: string }> }>> {
+  if (staff.length === 0) return [];
+
+  const { data, error } = await supabaseAdmin
+    .from('staff_services')
+    .select('staff_id, service:services(id, name, deleted_at, active)')
+    .in('staff_id', staff.map((s) => s.id));
+
+  if (error) {
+    throw new Error(`Failed to get staff services: ${error.message}`);
+  }
+
+  const byStaff = new Map<string, Array<{ id: string; name: string }>>();
+  for (const row of (data ?? []) as unknown as Array<{
+    staff_id: string;
+    service: { id: string; name: string; deleted_at: string | null; active: boolean } | null;
+  }>) {
+    if (!row.service || row.service.deleted_at || row.service.active === false) continue;
+    const list = byStaff.get(row.staff_id) ?? [];
+    list.push({ id: row.service.id, name: row.service.name });
+    byStaff.set(row.staff_id, list);
+  }
+
+  return staff.map((s) => ({
+    ...s,
+    services: (byStaff.get(s.id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'pl')),
+  }));
 }
 
 /**

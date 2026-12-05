@@ -15,10 +15,12 @@ import {
   permanentDeleteStaff,
   getStaffServiceIds,
   setStaffServices,
+  attachServices,
 } from '../services/staff.service.js';
 
 const createStaffSchema = z.object({
   name: z.string().min(1).max(100),
+  service_ids: z.array(z.string().uuid()).max(200).optional(),
 });
 
 const updateStaffSchema = z.object({
@@ -44,7 +46,7 @@ export const staffRoutes: FastifyPluginAsync = async (fastify) => {
 
     return {
       success: true,
-      data: { staff },
+      data: { staff: await attachServices(staff) },
     };
   });
 
@@ -81,6 +83,12 @@ export const staffRoutes: FastifyPluginAsync = async (fastify) => {
         data: { staff },
       });
     } catch (error) {
+      if (error instanceof Error && error.message.includes('services not found')) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'SERVICE_NOT_FOUND', message: error.message },
+        });
+      }
       if (error instanceof z.ZodError) {
         return reply.status(400).send({
           success: false,
