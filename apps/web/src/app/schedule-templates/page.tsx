@@ -69,7 +69,32 @@ interface ExceptionFormValues {
   reason: string;
 }
 
-function TemplateCard({
+// Poniedziałek jako pierwszy dzień tygodnia
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DAY_SHORT = ['Nd', 'Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So'];
+
+interface StaffGroup {
+  staffId: string;
+  staffName: string;
+  templates: any[];
+}
+
+/** Jeden kafelek na pracownicę: grupujemy szablony po staff_id */
+function groupByStaff(templates: any[]): StaffGroup[] {
+  const map = new Map<string, StaffGroup>();
+  for (const t of templates) {
+    const group: StaffGroup = map.get(t.staff_id) ?? {
+      staffId: t.staff_id,
+      staffName: t.staff?.name ?? '—',
+      templates: [],
+    };
+    group.templates.push(t);
+    map.set(t.staff_id, group);
+  }
+  return [...map.values()].sort((x, y) => x.staffName.localeCompare(y.staffName, 'pl'));
+}
+
+function TemplateRow({
   template,
   isDeleted,
   onEdit,
@@ -85,56 +110,115 @@ function TemplateCard({
   onPermanentDelete: (id: string) => void;
 }) {
   return (
+    <Group justify="space-between" wrap="nowrap" gap="xs">
+      <Group gap="xs">
+        <Badge variant="light" w={40} px={0}>{DAY_SHORT[template.day_of_week]}</Badge>
+        <Text size="sm">
+          {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}
+        </Text>
+        {template.interval_min && (
+          <Badge variant="light" color="gray" size="sm">co {template.interval_min} min</Badge>
+        )}
+        {template.end_date && (
+          <Badge variant="light" color="orange" size="sm">
+            do {dayjs(template.end_date).format('D.MM.YYYY')}
+          </Badge>
+        )}
+      </Group>
+      <Menu shadow="md" width={200}>
+        <Menu.Target>
+          <ActionIcon variant="subtle" color="gray" size="sm">
+            <IconDots size={14} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {isDeleted ? (
+            <>
+              <Menu.Item leftSection={<IconRefresh size={14} />} onClick={() => onRestore(template.id)}>
+                Przywróć
+              </Menu.Item>
+              <Menu.Divider />
+              <Menu.Item color="red" leftSection={<IconTrashX size={14} />} onClick={() => onPermanentDelete(template.id)}>
+                Usuń trwale
+              </Menu.Item>
+            </>
+          ) : (
+            <>
+              <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => onEdit(template)}>
+                Edytuj
+              </Menu.Item>
+              <Menu.Divider />
+              <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => onDelete(template.id)}>
+                Usuń
+              </Menu.Item>
+            </>
+          )}
+        </Menu.Dropdown>
+      </Menu>
+    </Group>
+  );
+}
+
+function StaffTemplatesCard({
+  group,
+  isDeleted,
+  onEdit,
+  onDelete,
+  onRestore,
+  onPermanentDelete,
+}: {
+  group: StaffGroup;
+  isDeleted: boolean;
+  onEdit: (template: any) => void;
+  onDelete: (id: string) => void;
+  onRestore: (id: string) => void;
+  onPermanentDelete: (id: string) => void;
+}) {
+  // Zabieg -> szablony posortowane po dniu tygodnia (od poniedziałku)
+  const byService = new Map<string, { name: string; templates: any[] }>();
+  for (const t of group.templates) {
+    const entry: { name: string; templates: any[] } = byService.get(t.service_id) ?? {
+      name: t.service?.name ?? '—',
+      templates: [],
+    };
+    entry.templates.push(t);
+    byService.set(t.service_id, entry);
+  }
+  const services = [...byService.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+
+  return (
     <Card withBorder radius="md" padding="md" style={isDeleted ? { opacity: 0.7 } : undefined}>
-      <Group justify="space-between" mb="xs">
-        <div>
-          <Text fw={600}>{template.service?.name ?? '—'}</Text>
-          <Text size="sm" c="dimmed">{template.staff?.name ?? '—'}</Text>
-        </div>
-        <Menu shadow="md" width={200}>
-          <Menu.Target>
-            <ActionIcon variant="subtle" color="gray">
-              <IconDots size={16} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {isDeleted ? (
-              <>
-                <Menu.Item leftSection={<IconRefresh size={14} />} onClick={() => onRestore(template.id)}>
-                  Przywróć
-                </Menu.Item>
-                <Menu.Divider />
-                <Menu.Item color="red" leftSection={<IconTrashX size={14} />} onClick={() => onPermanentDelete(template.id)}>
-                  Usuń trwale
-                </Menu.Item>
-              </>
-            ) : (
-              <>
-                <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => onEdit(template)}>
-                  Edytuj
-                </Menu.Item>
-                <Menu.Divider />
-                <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => onDelete(template.id)}>
-                  Usuń
-                </Menu.Item>
-              </>
-            )}
-          </Menu.Dropdown>
-        </Menu>
+      <Group justify="space-between" mb="sm">
+        <Text fw={600}>{group.staffName}</Text>
+        <Badge variant="light" color="gray">{group.templates.length} szablonów</Badge>
       </Group>
 
-      <Group gap="xs">
-        <Badge variant="light">{DAY_NAMES[template.day_of_week]}</Badge>
-        <Badge variant="light" color="gray">
-          {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}
-        </Badge>
-        {template.end_date && (
-          <Badge variant="light" color="orange">do {dayjs(template.end_date).format('D.MM.YYYY')}</Badge>
-        )}
-        {template.interval_min && (
-          <Badge variant="light" color="gray">co {template.interval_min} min</Badge>
-        )}
-      </Group>
+      <Stack gap="sm">
+        {services.map((service) => (
+          <div key={service.name + service.templates[0].id}>
+            <Text size="sm" c="dimmed" mb={4}>{service.name}</Text>
+            <Stack gap={4}>
+              {service.templates
+                .sort(
+                  (x, y) =>
+                    DAY_ORDER.indexOf(x.day_of_week) - DAY_ORDER.indexOf(y.day_of_week) ||
+                    x.start_time.localeCompare(y.start_time)
+                )
+                .map((template) => (
+                  <TemplateRow
+                    key={template.id}
+                    template={template}
+                    isDeleted={isDeleted}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                    onRestore={onRestore}
+                    onPermanentDelete={onPermanentDelete}
+                  />
+                ))}
+            </Stack>
+          </div>
+        ))}
+      </Stack>
     </Card>
   );
 }
@@ -479,10 +563,10 @@ export default function ScheduleTemplatesPage() {
               </Card>
             ) : (
               <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-                {activeTemplates.map((template: any) => (
-                  <TemplateCard
-                    key={template.id}
-                    template={template}
+                {groupByStaff(activeTemplates).map((group) => (
+                  <StaffTemplatesCard
+                    key={group.staffId}
+                    group={group}
                     isDeleted={false}
                     onEdit={handleEdit}
                     onDelete={(id) => deleteMutation.mutate(id)}
@@ -505,10 +589,10 @@ export default function ScheduleTemplatesPage() {
               </Card>
             ) : (
               <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-                {deletedTemplates.map((template: any) => (
-                  <TemplateCard
-                    key={template.id}
-                    template={template}
+                {groupByStaff(deletedTemplates).map((group) => (
+                  <StaffTemplatesCard
+                    key={group.staffId}
+                    group={group}
                     isDeleted={true}
                     onEdit={handleEdit}
                     onDelete={(id) => deleteMutation.mutate(id)}
