@@ -69,11 +69,92 @@ export async function getSlots(
   return data as unknown as SlotWithService[];
 }
 
+interface BusyRange {
+  staffId: string;
+  /** ms since epoch */
+  start: number;
+  /** ms since epoch, including the break after the booked service */
+  end: number;
+}
+
+/**
+ * Time ranges a staff member is busy: CONFIRMED slots and LOCKED slots whose lock
+ * has not expired. The end of each range includes the break (buffer_min) of its service.
+ */
+async function getBusyRanges(
+  tenantId: string,
+  staffIds: string[],
+  from: Date,
+  to: Date,
+  excludeSlotId?: string
+): Promise<BusyRange[]> {
+  if (staffIds.length === 0) return [];
+
+  // Slots last at most 8h + 4h break, so a 1-day margin catches every overlap
+  const margin = 24 * 60 * 60 * 1000;
+  let query = supabaseAdmin
+    .from('slots')
+    .select('staff_id, start_time, end_time, status, lock_expires_at, service:services(buffer_min)')
+    .eq('tenant_id', tenantId)
+    .in('staff_id', staffIds)
+    .in('status', ['CONFIRMED', 'LOCKED'])
+    .gte('start_time', new Date(from.getTime() - margin).toISOString())
+    .lte('start_time', new Date(to.getTime() + margin).toISOString());
+
+  if (excludeSlotId) {
+    query = query.neq('id', excludeSlotId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to get busy slots: ${error.message}`);
+  }
+
+  const now = Date.now();
+  const ranges: BusyRange[] = [];
+  for (const row of (data ?? []) as unknown as Array<{
+    staff_id: string;
+    start_time: string;
+    end_time: string;
+    status: string;
+    lock_expires_at: string | null;
+    service: { buffer_min: number } | { buffer_min: number }[] | null;
+  }>) {
+    if (row.status === 'LOCKED' && row.lock_expires_at && new Date(row.lock_expires_at).getTime() < now) {
+      continue; // expired lock, not yet cleaned up
+    }
+    const service = Array.isArray(row.service) ? row.service[0] : row.service;
+    const buffer = (service?.buffer_min ?? 0) * 60_000;
+    ranges.push({
+      staffId: row.staff_id,
+      start: new Date(row.start_time).getTime(),
+      end: new Date(row.end_time).getTime() + buffer,
+    });
+  }
+  return ranges;
+}
+
+/** True when a candidate slot (plus its own break) collides with a busy range */
+function overlapsBusy(
+  candidate: { staff_id: string | null; start_time: string; end_time: string },
+  candidateBufferMin: number,
+  busy: BusyRange[]
+): boolean {
+  if (!candidate.staff_id) return false;
+  const start = new Date(candidate.start_time).getTime();
+  const end = new Date(candidate.end_time).getTime() + candidateBufferMin * 60_000;
+  return busy.some((b) => b.staffId === candidate.staff_id && start < b.end && b.start < end);
+}
+
 /**
  * Gets available (FREE) slots for booking.
  * staffId: a specific staff member's slots only, or null for "no preference"
  * (returns the earliest FREE slot across any qualified staff member, since no
  * staff filter is applied and results are already ordered by start_time).
+ *
+ * Slots of the same staff member that overlap an existing booking (including the
+ * break after it) are hidden, even when they belong to a different service or
+ * were generated with a smaller interval than the service duration.
  */
 export async function getAvailableSlots(
   tenantId: string,
@@ -94,7 +175,7 @@ export async function getAvailableSlots(
     .gte('start_time', now.toISOString())
     .lte('start_time', maxDate.toISOString())
     .order('start_time')
-    .range(offset, offset + limit - 1);
+    .limit(1000);
 
   if (staffId) {
     query = query.eq('staff_id', staffId);
@@ -106,7 +187,17 @@ export async function getAvailableSlots(
     throw new Error(`Failed to get available slots: ${error.message}`);
   }
 
-  return data as Slot[];
+  const candidates = data as Slot[];
+  const staffIds = [...new Set(candidates.map((s) => s.staff_id).filter((id): id is string => !!id))];
+  const [busy, service] = await Promise.all([
+    getBusyRanges(tenantId, staffIds, now, maxDate),
+    getService(tenantId, serviceId),
+  ]);
+  const bufferMin = service?.buffer_min ?? 0;
+
+  return candidates
+    .filter((slot) => !overlapsBusy(slot, bufferMin, busy))
+    .slice(offset, offset + limit);
 }
 
 /**
@@ -258,7 +349,22 @@ export async function lockSlot(
     return null;
   }
 
-  return data as Slot;
+  // Reject (and release) the slot if it overlaps another booking of the same staff
+  // member - protects against stale buttons and concurrent bookings.
+  const locked = data as Slot;
+  if (locked.staff_id) {
+    const start = new Date(locked.start_time);
+    const [busy, service] = await Promise.all([
+      getBusyRanges(tenantId, [locked.staff_id], start, new Date(locked.end_time), locked.id),
+      getService(tenantId, locked.service_id),
+    ]);
+    if (overlapsBusy(locked, service?.buffer_min ?? 0, busy)) {
+      await unlockSlot(tenantId, locked.id, psid);
+      return null;
+    }
+  }
+
+  return locked;
 }
 
 /**

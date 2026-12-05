@@ -45,6 +45,7 @@ import { apiClient } from '@/lib/api';
 interface ServiceFormValues {
   name: string;
   duration_min: number;
+  buffer_min: number;
   price: number | '';
   show_price: boolean;
 }
@@ -132,6 +133,7 @@ function ServiceCard({
           <IconClock size={16} color="var(--mantine-color-dimmed)" />
           <Text size="sm" c="dimmed">
             {service.duration_min} min
+            {service.buffer_min > 0 && ` + ${service.buffer_min} min przerwy`}
           </Text>
         </Group>
         {service.price && (
@@ -189,6 +191,7 @@ export default function ServicesPage() {
     initialValues: {
       name: '',
       duration_min: 60,
+      buffer_min: 0,
       price: '',
       show_price: true,
     },
@@ -215,6 +218,7 @@ export default function ServicesPage() {
       apiClient.createService({
         name: values.name,
         duration_min: values.duration_min,
+        buffer_min: values.buffer_min,
         price: values.price === '' ? undefined : values.price,
         show_price: values.show_price,
       }),
@@ -322,6 +326,7 @@ export default function ServicesPage() {
     form.setValues({
       name: service.name,
       duration_min: service.duration_min,
+      buffer_min: service.buffer_min ?? 0,
       price: service.price || '',
       show_price: service.show_price,
     });
@@ -467,6 +472,16 @@ export default function ServicesPage() {
               max={480}
               required
               {...form.getInputProps('duration_min')}
+            />
+
+            <NumberInput
+              label="Przerwa po zabiegu (minuty)"
+              description="Tyle czasu pracownica potrzebuje po zabiegu, zanim przyjmie kolejną wizytę"
+              placeholder="0"
+              min={0}
+              max={240}
+              allowDecimal={false}
+              {...form.getInputProps('buffer_min')}
             />
 
             <NumberInput
