@@ -7,6 +7,7 @@ import { supabaseAdmin } from '../lib/supabase.js';
 import { cleanupExpiredLocks } from './slot.service.js';
 import { sendReminder } from './bot-messenger.service.js';
 import { generateSlotsFromTemplates } from './schedule-template.service.js';
+import { processWaitlist } from './waitlist.service.js';
 import type { BookingWithDetails } from '@slotbot/shared';
 
 /**
@@ -16,12 +17,14 @@ export async function runScheduledTasks(): Promise<{
   locksCleanedUp: number;
   remindersSent: number;
   slotsGenerated: number;
+  waitlist: { notified: number; warned: number; expired: number };
   errors: string[];
 }> {
   const errors: string[] = [];
   let locksCleanedUp = 0;
   let remindersSent = 0;
   let slotsGenerated = 0;
+  let waitlist = { notified: 0, warned: 0, expired: 0 };
 
   try {
     // 1. Clean up expired locks
@@ -52,13 +55,17 @@ export async function runScheduledTasks(): Promise<{
     slotsGenerated = templateResult.generated;
     errors.push(...templateResult.errors);
     console.log(`Generated ${slotsGenerated} slots from schedule templates`);
+
+    // 6. Waitlist: notify (slot free), warn (window closing) or expire entries
+    waitlist = await processWaitlist();
+    console.log('Waitlist processed:', waitlist);
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     errors.push(errorMessage);
     console.error('Scheduler error:', error);
   }
 
-  return { locksCleanedUp, remindersSent, slotsGenerated, errors };
+  return { locksCleanedUp, remindersSent, slotsGenerated, waitlist, errors };
 }
 
 /**

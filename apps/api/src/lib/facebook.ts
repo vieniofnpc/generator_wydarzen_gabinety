@@ -18,12 +18,14 @@ export async function sendMessage(
   pageAccessToken: string,
   recipientPsid: string,
   message: MessageContent,
-  isReminder = false
+  isReminder = false,
+  // 'UPDATE' = proactive message inside the 24h standard messaging window
+  messagingType?: 'UPDATE'
 ): Promise<{ message_id: string }> {
   const body: SendMessageRequest = {
     recipient: { id: recipientPsid },
     message,
-    messaging_type: isReminder ? 'MESSAGE_TAG' : 'RESPONSE',
+    messaging_type: isReminder ? 'MESSAGE_TAG' : (messagingType ?? 'RESPONSE'),
     ...(isReminder && { tag: FB_MESSAGE_TAG_REMINDER }),
   };
 

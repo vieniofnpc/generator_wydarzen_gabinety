@@ -57,7 +57,15 @@ retrofitowania pozniej.
    `CONFIRMATION` rozwiazuje glowny bol wlascicielek: klientki, ktore nie przychodza
    i nie odwoluja wizyty.
 
-2. **Waitlista + auto-fill zwolnionych terminow.**
+2. **Waitlista + auto-fill zwolnionych terminow.** — 🚧 W TOKU (2026-12-05, branch `feat/waitlist-notifications`)
+
+   Zakres wdrozenia: przycisk „Powiadom mnie” gdy brak zabiegow/terminow, powiadomienie
+   przez bota tylko w oknie 24h Messengera (ostrzezenie po 23h i prosba o ponowny zapis),
+   lista oczekujacych w panelu salonu (`/waitlist`), telefon salonu w Ustawieniach.
+   Uwaga: zgoda jednorazowa (OTN) i Recurring Notifications nie sa dostepne dla nowych
+   integracji, a platne Marketing Messages nie dzialaja w PL/UE (dokumentacja Meta).
+   Pierwotny opis:
+
    Gdy ktos anuluje wizyte, bot automatycznie pyta kolejna osobe z listy chetnych
    "czy chcesz zajac ten termin?". Wykorzystuje istniejacy mechanizm lockow
    (`slot.service.ts`), niski koszt budowy, bezposredni wplyw na przychod salonu

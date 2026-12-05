@@ -134,9 +134,15 @@ export async function sendSlotSelection(
   accessToken: string,
   psid: string,
   slots: Slot[],
-  hasMore: boolean
+  hasMore: boolean,
+  // When there are no slots: lets the customer join the waitlist for this service
+  noSlots?: { serviceId: string; phone: string | null }
 ): Promise<void> {
   if (slots.length === 0) {
+    if (noSlots) {
+      await sendNoSlots(accessToken, psid, noSlots.serviceId, noSlots.phone);
+      return;
+    }
     await sendMessage(accessToken, psid, {
       text: 'Niestety nie ma dostępnych terminów dla tego zabiegu 😔\nSpróbuj wybrać inny zabieg.',
       quick_replies: [
@@ -465,4 +471,160 @@ export async function sendSalonCancellation(
 
   // Use MESSAGE_TAG for notifications outside 24h window
   await sendMessage(accessToken, psid, message, true);
+}
+
+// -----------------------------------------------------------------------------
+// Waitlist ("Powiadom mnie o wolnych terminach")
+// -----------------------------------------------------------------------------
+
+const WINDOW_TIMEZONE = 'Europe/Warsaw';
+
+function formatWindowEnd(date: Date): string {
+  const parts = new Intl.DateTimeFormat('pl-PL', {
+    timeZone: WINDOW_TIMEZONE,
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('day')}.${get('month')} o ${get('hour')}:${get('minute')}`;
+}
+
+function phoneLine(phone: string | null | undefined): string {
+  return phone ? `\n📞 Możesz też zadzwonić: ${phone}` : '';
+}
+
+/**
+ * No active services at all: offer the general waitlist (+ phone if set)
+ */
+export async function sendNoServices(
+  accessToken: string,
+  psid: string,
+  phone: string | null
+): Promise<void> {
+  const text = phone
+    ? 'Obecnie nie ma wolnych terminów do rezerwacji online 😔\n\nMożesz zapisać się na powiadomienie o wolnych terminach albo zadzwonić do nas.' + phoneLine(phone)
+    : 'Obecnie nie ma wolnych terminów do rezerwacji online 😔\n\nMożesz zapisać się na powiadomienie o wolnych terminach.';
+
+  await sendMessage(accessToken, psid, {
+    text,
+    quick_replies: [
+      { content_type: 'text', title: '🔔 Powiadom mnie', payload: 'WAITLIST_JOIN_ANY' },
+      { content_type: 'text', title: '◀️ Wróć', payload: 'BACK_TO_MENU' },
+    ],
+  });
+}
+
+/**
+ * No free slots for the chosen service: offer waitlist for this service (+ phone if set)
+ */
+export async function sendNoSlots(
+  accessToken: string,
+  psid: string,
+  serviceId: string,
+  phone: string | null
+): Promise<void> {
+  const text = phone
+    ? 'Niestety nie ma teraz wolnych terminów dla tego zabiegu 😔\n\nMożesz zapisać się na powiadomienie o wolnych terminach albo zadzwonić do nas.' + phoneLine(phone)
+    : 'Niestety nie ma teraz wolnych terminów dla tego zabiegu 😔\n\nMożesz zapisać się na powiadomienie o wolnych terminach.';
+
+  await sendMessage(accessToken, psid, {
+    text,
+    quick_replies: [
+      { content_type: 'text', title: '🔔 Powiadom mnie', payload: `WAITLIST_JOIN_${serviceId}` },
+      { content_type: 'text', title: '◀️ Zmień zabieg', payload: 'BOOK_START' },
+    ],
+  });
+}
+
+/**
+ * Confirms waitlist signup and explains the 24h Messenger limit
+ */
+export async function sendWaitlistJoined(
+  accessToken: string,
+  psid: string,
+  windowEnd: Date,
+  phone: string | null
+): Promise<void> {
+  const text =
+    'Zapisano Cię na powiadomienie o wolnych terminach 🔔\n\n' +
+    '⏰ Ważne: Messenger pozwala nam napisać do Ciebie pierwszym tylko przez 24 godziny od Twojej ostatniej wiadomości. ' +
+    `Jeśli do ${formatWindowEnd(windowEnd)} pojawi się wolny termin, damy Ci znać.\n\n` +
+    'Jeśli do tego czasu nic się nie pojawi, przypomnimy Ci przed końcem okienka. Wtedy wystarczy zapisać się jeszcze raz.' +
+    phoneLine(phone);
+
+  await sendMessage(accessToken, psid, {
+    text,
+    quick_replies: [{ content_type: 'text', title: '◀️ Menu', payload: 'BACK_TO_MENU' }],
+  });
+}
+
+/**
+ * ~23h after the customer's last message and still no slots: the window is closing
+ */
+export async function sendWaitlistWindowClosing(
+  accessToken: string,
+  psid: string,
+  serviceName: string | null,
+  serviceId: string | null,
+  phone: string | null
+): Promise<void> {
+  const subject = serviceName ? `dla zabiegu „${serviceName}”` : 'do rezerwacji';
+  const text =
+    `⏰ Okienko się kończy. Nadal nie mamy wolnych terminów ${subject}.\n\n` +
+    'Messenger pozwala nam pisać do Ciebie pierwszym tylko do 24 godzin od Twojej ostatniej wiadomości, więc wkrótce nie będziemy mogli dać Ci znać. ' +
+    'Jeśli nadal chcesz dostać powiadomienie, zapisz się jeszcze raz (przycisk poniżej).' +
+    phoneLine(phone);
+
+  await sendMessage(
+    accessToken,
+    psid,
+    {
+      text,
+      quick_replies: [
+        {
+          content_type: 'text',
+          title: '🔔 Zapisz ponownie',
+          payload: `WAITLIST_JOIN_${serviceId ?? 'ANY'}`,
+        },
+      ],
+    },
+    false,
+    'UPDATE'
+  );
+}
+
+/**
+ * A slot appeared while the customer is still inside the 24h window
+ */
+export async function sendWaitlistSlotsAvailable(
+  accessToken: string,
+  psid: string,
+  serviceName: string,
+  slots: Slot[]
+): Promise<void> {
+  const slotList = slots
+    .map((slot, index) => `${index + 1}. ${formatSlotForMessenger(slot.start_time)}`)
+    .join('\n');
+
+  const quickReplies: QuickReply[] = slots.map((slot, index) => ({
+    content_type: 'text',
+    title: `${index + 1}`,
+    payload: `SLOT_${slot.id}`,
+  }));
+
+  quickReplies.push({ content_type: 'text', title: '📅 Inne terminy', payload: 'BOOK_START' });
+
+  await sendMessage(
+    accessToken,
+    psid,
+    {
+      text: `🔔 Mamy wolne terminy na „${serviceName}”!\n\n${slotList}\n\nWybierz numer terminu:`,
+      quick_replies: quickReplies,
+    },
+    false,
+    'UPDATE'
+  );
 }

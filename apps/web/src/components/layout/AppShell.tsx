@@ -22,6 +22,7 @@ import {
 } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import {
+  IconBellRinging,
   IconHome,
   IconCalendar,
   IconScissors,
@@ -51,6 +52,7 @@ const navItems: NavItem[] = [
   { label: 'Pracownicy', href: '/staff', icon: IconUsers },
   { label: 'Terminy', href: '/slots', icon: IconCalendar },
   { label: 'Grafik', href: '/schedule-templates', icon: IconRepeat },
+  { label: 'Lista oczekujących', href: '/waitlist', icon: IconBellRinging },
   { label: 'Ustawienia', href: '/settings', icon: IconSettings },
 ];
 

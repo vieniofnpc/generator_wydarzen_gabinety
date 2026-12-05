@@ -65,6 +65,7 @@ export default function SettingsPage() {
     initialValues: {
       name: '',
       address: '',
+      phone: '',
       google_maps_link: '',
     },
   });
@@ -94,6 +95,7 @@ export default function SettingsPage() {
       tenantForm.setValues({
         name: data.tenant.name || '',
         address: data.tenant.address || '',
+        phone: data.tenant.phone || '',
         google_maps_link: data.tenant.google_maps_link || '',
       });
       notificationsForm.setValues({
@@ -318,6 +320,13 @@ export default function SettingsPage() {
                   label="Adres"
                   placeholder="ul. Przykładowa 123, Warszawa"
                   {...tenantForm.getInputProps('address')}
+                />
+
+                <TextInput
+                  label="Telefon kontaktowy"
+                  description="Bot poda ten numer klientkom, gdy nie ma wolnych terminów"
+                  placeholder="+48 123 456 789"
+                  {...tenantForm.getInputProps('phone')}
                 />
 
                 <TextInput
