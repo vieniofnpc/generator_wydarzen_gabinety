@@ -25,6 +25,7 @@ import { IconAlertCircle, IconCheck } from '@tabler/icons-react';
 import { createClient } from '@/lib/supabase';
 import { useAppStore } from '@/lib/store';
 import { apiClient } from '@/lib/api';
+import { translateAuthError } from '@/lib/auth-errors';
 
 export default function LoginPage() {
   return (
@@ -78,7 +79,7 @@ function LoginForm() {
       });
 
       if (authError) {
-        throw new Error(authError.message);
+        throw new Error(translateAuthError(authError));
       }
 
       if (data.user) {
