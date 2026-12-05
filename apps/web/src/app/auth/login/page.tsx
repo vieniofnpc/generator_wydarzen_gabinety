@@ -78,6 +78,11 @@ function LoginForm() {
       });
 
       if (authError) {
+        if (authError.code === 'email_not_confirmed') {
+          throw new Error(
+            'Potwierdź adres email. Kliknij link w wiadomości wysłanej po rejestracji.'
+          );
+        }
         throw new Error(authError.message);
       }
 
