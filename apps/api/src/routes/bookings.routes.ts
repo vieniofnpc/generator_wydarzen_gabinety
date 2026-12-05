@@ -109,6 +109,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
       const { booking, customer } = await cancelBookingBySalon(tenantId, id, body.reason);
 
       // Notify customer if requested
+      let customerNotified = false;
       if (body.notify_customer) {
         const tenant = await getTenant(tenantId);
         if (tenant?.fb_access_token && customer.psid) {
@@ -120,6 +121,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
               tenant,
               body.reason
             );
+            customerNotified = true;
           } catch (notifyError) {
             console.error('Failed to notify customer:', notifyError);
             // Don't fail the request if notification fails
@@ -131,7 +133,7 @@ export const bookingsRoutes: FastifyPluginAsync = async (fastify) => {
         success: true,
         data: {
           booking,
-          customer_notified: body.notify_customer,
+          customer_notified: customerNotified,
         },
       };
     } catch (error) {

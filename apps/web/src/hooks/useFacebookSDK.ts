@@ -154,7 +154,7 @@ export function useFacebookSDK(): UseFacebookSDKReturn {
           );
         },
         {
-          scope: 'pages_show_list,pages_manage_metadata,pages_messaging',
+          scope: 'pages_show_list,pages_manage_metadata,pages_messaging,page_utility_messaging',
         }
       );
     });

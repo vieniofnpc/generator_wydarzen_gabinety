@@ -2,7 +2,7 @@
 // Facebook Graph API Client
 // =============================================================================
 
-import { FB_GRAPH_API_URL, FB_MESSAGE_TAG_REMINDER } from '@slotbot/shared';
+import { FB_GRAPH_API_URL } from '@slotbot/shared';
 import type {
   SendMessageRequest,
   MessageContent,
@@ -18,15 +18,14 @@ export async function sendMessage(
   pageAccessToken: string,
   recipientPsid: string,
   message: MessageContent,
-  isReminder = false,
-  // 'UPDATE' = proactive message inside the 24h standard messaging window
-  messagingType?: 'UPDATE'
+  // 'UPDATE' = proactive message inside the 24h standard messaging window.
+  // (Message tags such as CONFIRMED_EVENT_UPDATE are rejected by Meta since 2026-04-27.)
+  messagingType: 'RESPONSE' | 'UPDATE' = 'RESPONSE'
 ): Promise<{ message_id: string }> {
   const body: SendMessageRequest = {
     recipient: { id: recipientPsid },
     message,
-    messaging_type: isReminder ? 'MESSAGE_TAG' : (messagingType ?? 'RESPONSE'),
-    ...(isReminder && { tag: FB_MESSAGE_TAG_REMINDER }),
+    messaging_type: messagingType,
   };
 
   const response = await fetch(`${FB_GRAPH_API_URL}/me/messages?access_token=${pageAccessToken}`, {
@@ -42,6 +41,98 @@ export async function sendMessage(
   }
 
   return response.json() as Promise<{ message_id: string }>;
+}
+
+// -----------------------------------------------------------------------------
+// Utility Messages (template based; allowed outside the 24h window)
+// -----------------------------------------------------------------------------
+
+export interface UtilityTemplate {
+  name: string;
+  language: string;
+  /** Body text with {{1}}, {{2}}... placeholders */
+  body: string;
+  /** Example values (one per placeholder), required by Meta when creating */
+  examples: string[];
+}
+
+async function graphPost(url: string, payload: unknown): Promise<{ ok: boolean; json: any }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return { ok: response.ok, json: await response.json().catch(() => ({})) };
+}
+
+/**
+ * Creates the Page-owned UTILITY template (idempotent: "already exists" is fine).
+ * Requires the page_utility_messaging permission.
+ */
+export async function ensureUtilityTemplate(
+  pageAccessToken: string,
+  template: UtilityTemplate
+): Promise<void> {
+  const { ok, json } = await graphPost(
+    `${FB_GRAPH_API_URL}/me/message_templates?access_token=${pageAccessToken}`,
+    {
+      name: template.name,
+      language: template.language,
+      category: 'UTILITY',
+      components: [
+        {
+          type: 'BODY',
+          text: template.body,
+          example: { body_text: [template.examples] },
+        },
+      ],
+    }
+  );
+  if (!ok) {
+    const msg: string = json?.error?.error_user_msg || json?.error?.message || '';
+    // Duplicate name/language = template already created earlier
+    if (!/already exists|duplicate/i.test(msg)) {
+      console.error('Facebook create template error:', json);
+      throw new Error(`Facebook template error: ${msg || 'Unknown error'}`);
+    }
+  }
+}
+
+/**
+ * Sends a UTILITY template message (works outside the 24h window).
+ * If the template does not exist yet it is created once and the send retried.
+ */
+export async function sendUtilityMessage(
+  pageAccessToken: string,
+  recipientPsid: string,
+  template: UtilityTemplate,
+  params: string[]
+): Promise<void> {
+  const payload = {
+    recipient: { id: recipientPsid },
+    messaging_type: 'UTILITY',
+    template: {
+      name: template.name,
+      language: { code: template.language },
+      components: [
+        {
+          type: 'body',
+          parameters: params.map((text) => ({ type: 'text', text })),
+        },
+      ],
+    },
+  };
+  const url = `${FB_GRAPH_API_URL}/me/messages?access_token=${pageAccessToken}`;
+
+  let result = await graphPost(url, payload);
+  if (!result.ok) {
+    await ensureUtilityTemplate(pageAccessToken, template);
+    result = await graphPost(url, payload);
+  }
+  if (!result.ok) {
+    console.error('Facebook Utility send error:', result.json);
+    throw new Error(`Facebook API error: ${result.json?.error?.message || 'Unknown error'}`);
+  }
 }
 
 /**
