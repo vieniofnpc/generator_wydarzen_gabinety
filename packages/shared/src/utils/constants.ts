@@ -27,6 +27,11 @@ export const FB_GRAPH_API_VERSION = 'v18.0';
 export const FB_GRAPH_API_URL = `https://graph.facebook.com/${FB_GRAPH_API_VERSION}`;
 
 // Message Tags (PRD Section 7.6)
+// Messenger standard messaging window (we may only message first within 24h of the user's last message)
+export const MESSENGER_WINDOW_HOURS = 24;
+// Warn waitlisted customers this long after their last message that the window is closing
+export const WAITLIST_WARNING_AFTER_HOURS = 23;
+
 export const FB_MESSAGE_TAG_REMINDER = 'CONFIRMED_EVENT_UPDATE';
 
 // Quick Reply limits

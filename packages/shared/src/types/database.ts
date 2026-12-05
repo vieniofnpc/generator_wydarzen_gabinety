@@ -75,6 +75,7 @@ export interface Tenant {
   fb_page_id: string | null;
   fb_access_token: string | null; // Encrypted
   address: string | null;
+  phone: string | null; // telefon kontaktowy salonu
   google_maps_link: string | null;
   timezone: string; // Default: 'Europe/Warsaw'
   settings: TenantSettings;
@@ -99,6 +100,7 @@ export interface Customer {
   first_name: string;
   phone: string | null;
   email: string | null;
+  last_message_at: string; // ISO timestamp - ostatnia wiadomosc klientki (okno 24h)
   created_at: string;
 }
 
@@ -236,6 +238,7 @@ export interface CreateTenantInput {
 export interface UpdateTenantInput {
   name?: string;
   address?: string;
+  phone?: string | null;
   google_maps_link?: string;
   settings?: Partial<TenantSettings>;
   is_test_mode?: boolean;
@@ -397,4 +400,28 @@ export interface GeneratePostInput {
   service_id: string;
   date: string; // YYYY-MM-DD
   slot_ids: string[];
+}
+
+// Table: waitlist_entries (zapisy na powiadomienie o wolnym terminie)
+export type WaitlistStatus = 'WAITING' | 'NOTIFIED' | 'EXPIRED' | 'CANCELLED' | 'CONTACTED';
+
+export interface WaitlistEntry {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  customer_id: string; // FK → customers
+  psid: string;
+  service_id: string | null; // NULL = dowolny zabieg
+  staff_id: string | null; // NULL = bez preferencji
+  status: WaitlistStatus;
+  window_warning_sent_at: string | null;
+  notified_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+}
+
+export interface WaitlistEntryWithDetails extends WaitlistEntry {
+  customer: { first_name: string; phone: string | null; last_message_at: string };
+  service: { name: string } | null;
+  staff: { name: string } | null;
+  window_expires_at: string; // last_message_at + 24h
 }

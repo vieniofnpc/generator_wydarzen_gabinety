@@ -4,6 +4,7 @@
 
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
+import { isValidPolishPhone } from '@slotbot/shared';
 import { requireAuth, getTenantId } from '../middleware/auth.js';
 import {
   getTenant,
@@ -23,6 +24,17 @@ import {
 const updateTenantSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   address: z.string().max(500).optional(),
+  // Salon contact phone shown by the bot when there are no free slots. Empty string clears it.
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((v) => v === '' || isValidPolishPhone(v), {
+      message: 'Nieprawidłowy numer telefonu',
+    })
+    .transform((v) => (v === '' ? null : v))
+    .nullable()
+    .optional(),
   google_maps_link: z.string().url().optional(),
   is_test_mode: z.boolean().optional(),
 });

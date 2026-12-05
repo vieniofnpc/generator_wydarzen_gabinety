@@ -84,6 +84,7 @@ export type BotPayload =
   | 'BOOK_MANAGE'
   | `CANCEL_BOOKING_${string}`
   | 'MORE_SLOTS'
+  | `WAITLIST_JOIN_${string}` // id is a service UUID, or the literal 'ANY' for any service
   | 'BACK_TO_MENU'
   | 'GET_STARTED';
 
@@ -99,6 +100,9 @@ export function parsePayload(payload: string): {
   }
   if (payload.startsWith('SLOT_')) {
     return { type: 'SLOT', id: payload.replace('SLOT_', '') };
+  }
+  if (payload.startsWith('WAITLIST_JOIN_')) {
+    return { type: 'WAITLIST_JOIN', id: payload.replace('WAITLIST_JOIN_', '') };
   }
   if (payload.startsWith('CANCEL_BOOKING_')) {
     return { type: 'CANCEL_BOOKING', id: payload.replace('CANCEL_BOOKING_', '') };

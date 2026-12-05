@@ -68,6 +68,13 @@ export const apiClient = {
       body: { email, password, salonName, acceptTerms },
     }),
 
+  // Waitlist (klientki czekajace na wolny termin)
+  getWaitlist: (status?: string) =>
+    api<{ entries: any[] }>(`/waitlist${status ? `?status=${status}` : ''}`),
+
+  updateWaitlistEntry: (id: string, status: 'CONTACTED' | 'CANCELLED') =>
+    api<{ id: string; status: string }>(`/waitlist/${id}`, { method: 'PATCH', body: { status } }),
+
   // Tenant
   getTenant: () =>
     api<{ tenant: any }>('/tenant'),

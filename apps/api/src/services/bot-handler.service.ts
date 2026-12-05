@@ -26,6 +26,7 @@ import {
   getSlotOffset,
   setSlotOffset,
 } from './bot-state.service.js';
+import { joinWaitlist, touchCustomerWindow } from './waitlist.service.js';
 import * as messenger from './bot-messenger.service.js';
 
 /**
@@ -50,6 +51,9 @@ export async function handleMessengerEvent(
   }
 
   const accessToken = tenant.fb_access_token;
+
+  // Any message from the customer restarts Messenger's 24h messaging window
+  await touchCustomerWindow(tenant.id, senderPsid);
 
   try {
     // Handle postback or quick reply payload
@@ -130,6 +134,10 @@ async function handlePayload(
       await handleMoreSlots(tenant, accessToken, psid);
       break;
 
+    case 'WAITLIST_JOIN':
+      await handleWaitlistJoin(tenant, accessToken, psid, parsed.id!);
+      break;
+
     default:
       await messenger.sendFallback(accessToken, psid);
   }
@@ -183,7 +191,8 @@ async function handleBookStart(
   const services = await getServices(tenant.id, 'active');
 
   if (services.length === 0) {
-    await messenger.sendFallback(accessToken, psid);
+    // Nothing to book: offer the waitlist (and the salon's phone, if set)
+    await messenger.sendNoServices(accessToken, psid, tenant.phone);
     return;
   }
 
@@ -267,7 +276,10 @@ async function proceedToSlotSelection(
   const slots = await getAvailableSlots(tenant.id, serviceId, staffId, 6);
 
   // Send slot selection
-  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
+  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6, {
+    serviceId,
+    phone: tenant.phone,
+  });
 
   // Transition to SELECT_SLOT state with selected service/staff
   await transitionState(tenant.id, psid, 'SELECT_SLOT', {
@@ -275,6 +287,33 @@ async function proceedToSlotSelection(
     selectedStaffId: staffId,
     selectedSlotId: null,
   });
+}
+
+/**
+ * Handles "Powiadom mnie" - signs the customer up for a free-slot notification
+ */
+async function handleWaitlistJoin(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  rawId: string
+): Promise<void> {
+  let customer = await getCustomerByPsid(tenant.id, psid);
+  if (!customer) {
+    const profile = await getUserProfile(accessToken, psid);
+    customer = await upsertCustomer(tenant.id, { psid, first_name: profile.first_name });
+  }
+
+  const serviceId = rawId === 'ANY' ? null : rawId;
+
+  // Keep the staff member she picked, if she was choosing for this service
+  const state = await getOrCreateState(tenant.id, psid);
+  const staffId =
+    serviceId && state.selected_service_id === serviceId ? state.selected_staff_id : null;
+
+  const { windowEnd } = await joinWaitlist(tenant.id, customer.id, psid, serviceId, staffId);
+
+  await messenger.sendWaitlistJoined(accessToken, psid, windowEnd, tenant.phone);
 }
 
 /**
