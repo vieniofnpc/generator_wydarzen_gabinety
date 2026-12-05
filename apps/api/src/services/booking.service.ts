@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { supabaseAdmin } from '../lib/supabase.js';
+import { getWarsawDayStart, getWarsawNextDayStart } from '@slotbot/shared';
 import type { Booking, BookingWithDetails } from '@slotbot/shared';
 import { confirmSlot, releaseSlot } from './slot.service.js';
 import { logActivity } from './activity.service.js';
@@ -66,10 +67,8 @@ export async function getBookings(
  * Gets today's bookings for a tenant
  */
 export async function getTodayBookings(tenantId: string): Promise<BookingWithDetails[]> {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const today = getWarsawDayStart();
+  const tomorrow = getWarsawNextDayStart();
 
   return getBookings(tenantId, {
     status: 'CONFIRMED',
@@ -295,8 +294,7 @@ export async function getBookingStats(tenantId: string): Promise<{
 }> {
   const now = new Date();
 
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
+  const todayStart = getWarsawDayStart(now);
 
   const weekStart = new Date(now);
   weekStart.setDate(weekStart.getDate() - 7);

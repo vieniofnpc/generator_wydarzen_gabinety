@@ -7,7 +7,13 @@ import { requireAuth, getTenantId } from '../middleware/auth.js';
 import { getTodayBookings, getBookingStats } from '../services/booking.service.js';
 import { getSlots } from '../services/slot.service.js';
 import { getServices } from '../services/service.service.js';
-import { formatSlotForMessenger } from '@slotbot/shared';
+import {
+  formatSlotForMessenger,
+  getZonedDateParts,
+  getZonedDateString,
+  addDaysToDateString,
+  createDateTime,
+} from '@slotbot/shared';
 
 export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
   // All routes require authentication
@@ -59,13 +65,11 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     };
 
     // Default to current week if not specified
-    const now = new Date();
-    const startOfWeek = new Date(now);
-    startOfWeek.setDate(now.getDate() - now.getDay());
-    startOfWeek.setHours(0, 0, 0, 0);
-
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 7);
+    // Week boundaries in Warsaw time (the server itself runs in UTC)
+    const todayParts = getZonedDateParts(new Date());
+    const weekStartStr = addDaysToDateString(getZonedDateString(), -todayParts.weekday);
+    const startOfWeek = createDateTime(weekStartStr, '00:00');
+    const endOfWeek = createDateTime(addDaysToDateString(weekStartStr, 7), '00:00');
 
     const dateFrom = query.date_from || startOfWeek.toISOString();
     const dateTo = query.date_to || endOfWeek.toISOString();

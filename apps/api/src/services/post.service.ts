@@ -14,8 +14,13 @@ import type {
   Service,
 } from '@slotbot/shared';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc.js';
+import timezone from 'dayjs/plugin/timezone.js';
 import 'dayjs/locale/pl.js';
+import { DEFAULT_TIMEZONE } from '@slotbot/shared';
 
+dayjs.extend(utc);
+dayjs.extend(timezone);
 dayjs.locale('pl');
 
 // -----------------------------------------------------------------------------
@@ -40,8 +45,9 @@ function formatDate(date: string, format: 'long_pl' | 'short_pl'): string {
  * Formats slot time range
  */
 function formatSlotTime(slot: Slot): string {
-  const start = dayjs(slot.start_time).format('HH:mm');
-  const end = dayjs(slot.end_time).format('HH:mm');
+  // The server runs in UTC: slot instants must be shown in Warsaw time
+  const start = dayjs(slot.start_time).tz(DEFAULT_TIMEZONE).format('HH:mm');
+  const end = dayjs(slot.end_time).tz(DEFAULT_TIMEZONE).format('HH:mm');
   return `${start}–${end}`;
 }
 

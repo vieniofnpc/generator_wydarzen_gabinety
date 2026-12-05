@@ -4,7 +4,13 @@
 // =============================================================================
 
 import { supabaseAdmin } from '../lib/supabase.js';
-import { addDays, getStartOfDay, createDateTime, SCHEDULE_GENERATION_DEFAULT_HORIZON_WEEKS } from '@slotbot/shared';
+import {
+  addDays,
+  addDaysToDateString,
+  getStartOfDay,
+  createDateTime,
+  SCHEDULE_GENERATION_DEFAULT_HORIZON_WEEKS,
+} from '@slotbot/shared';
 import type {
   ScheduleTemplate,
   CreateScheduleTemplateInput,
@@ -284,7 +290,7 @@ export async function createScheduleException(
   }
 
   const rangeStart = createDateTime(input.date_from, '00:00').toISOString();
-  const rangeEnd = addDays(createDateTime(input.date_to, '00:00'), 1).toISOString();
+  const rangeEnd = createDateTime(addDaysToDateString(input.date_to, 1), '00:00').toISOString();
 
   let confirmedQuery = supabaseAdmin
     .from('slots')
@@ -374,7 +380,7 @@ async function slotsExistForDay(
   dateStr: string
 ): Promise<boolean> {
   const dayStart = createDateTime(dateStr, '00:00');
-  const dayEnd = addDays(dayStart, 1);
+  const dayEnd = createDateTime(addDaysToDateString(dateStr, 1), '00:00');
 
   const { count, error } = await supabaseAdmin
     .from('slots')
