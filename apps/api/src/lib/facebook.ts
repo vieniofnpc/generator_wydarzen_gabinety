@@ -191,7 +191,7 @@ export async function subscribePageToWebhook(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        subscribed_fields: ['messages', 'messaging_postbacks'],
+        subscribed_fields: ['messages', 'messaging_postbacks', 'messaging_optins'],
       }),
     }
   );
