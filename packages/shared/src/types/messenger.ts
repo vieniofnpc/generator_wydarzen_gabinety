@@ -84,6 +84,8 @@ export type BotPayload =
   | 'BOOK_MANAGE'
   | `CANCEL_BOOKING_${string}`
   | 'MORE_SLOTS'
+  | `DAYS_${number}` // day picker page offset
+  | `DATE_${string}` // YYYY-MM-DD or YYYY-MM-DD_<hour page offset>
   | `WAITLIST_JOIN_${string}` // id is a service UUID, or the literal 'ANY' for any service
   | 'BOOK_DONE' // customer does not want another booking after confirmation
   | 'BACK_TO_MENU'
@@ -101,6 +103,12 @@ export function parsePayload(payload: string): {
   }
   if (payload.startsWith('SLOT_')) {
     return { type: 'SLOT', id: payload.replace('SLOT_', '') };
+  }
+  if (payload.startsWith('DAYS_')) {
+    return { type: 'DAYS', id: payload.replace('DAYS_', '') };
+  }
+  if (payload.startsWith('DATE_')) {
+    return { type: 'DATE', id: payload.replace('DATE_', '') };
   }
   if (payload.startsWith('WAITLIST_JOIN_')) {
     return { type: 'WAITLIST_JOIN', id: payload.replace('WAITLIST_JOIN_', '') };

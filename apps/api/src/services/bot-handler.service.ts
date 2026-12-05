@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { getUserProfile } from '../lib/facebook.js';
-import { parsePayload, MAX_ACTIVE_BOOKINGS } from '@slotbot/shared';
+import { parsePayload, MAX_ACTIVE_BOOKINGS, getZonedDateString } from '@slotbot/shared';
 import type { Tenant } from '@slotbot/shared';
 import { getTenantByPageId } from './tenant.service.js';
 import { getServices } from './service.service.js';
@@ -23,7 +23,6 @@ import {
   transitionState,
   resetState,
   clearState,
-  getSlotOffset,
   setSlotOffset,
 } from './bot-state.service.js';
 import { joinWaitlist, touchCustomerWindow } from './waitlist.service.js';
@@ -134,8 +133,16 @@ async function handlePayload(
       await handleCancelBooking(tenant, accessToken, psid, parsed.id!);
       break;
 
-    case 'MORE_SLOTS':
-      await handleMoreSlots(tenant, accessToken, psid);
+    case 'MORE_SLOTS': // legacy button from the old list flow
+      await handleDays(tenant, accessToken, psid, 0);
+      break;
+
+    case 'DAYS':
+      await handleDays(tenant, accessToken, psid, parseInt(parsed.id ?? '0', 10) || 0);
+      break;
+
+    case 'DATE':
+      await handleDate(tenant, accessToken, psid, parsed.id ?? '');
       break;
 
     case 'WAITLIST_JOIN':
@@ -276,11 +283,9 @@ async function proceedToSlotSelection(
   // Reset pagination
   await setSlotOffset(tenant.id, psid, 0);
 
-  // Get available slots
-  const slots = await getAvailableSlots(tenant.id, serviceId, staffId, 6);
-
-  // Send slot selection
-  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6, {
+  // Step 1: day picker
+  const days = await getAvailableDays(tenant.id, serviceId, staffId);
+  await messenger.sendDaySelection(accessToken, psid, days, 0, {
     serviceId,
     phone: tenant.phone,
   });
@@ -475,12 +480,46 @@ async function handleCancelBooking(
 }
 
 /**
- * Handles "more slots" pagination
+ * "No preference" returns the same hour for every qualified staff member; show each
+ * hour once (the first slot wins - results are ordered by start time).
  */
-async function handleMoreSlots(
+function uniqueByStart<T extends { start_time: string }>(slots: T[]): T[] {
+  const seen = new Set<number>();
+  return slots.filter((s) => {
+    const t = new Date(s.start_time).getTime();
+    if (seen.has(t)) return false;
+    seen.add(t);
+    return true;
+  });
+}
+
+/**
+ * Groups free slots (Warsaw time) by calendar day
+ */
+async function getAvailableDays(
+  tenantId: string,
+  serviceId: string,
+  staffId: string | null
+): Promise<Array<{ date: string; count: number }>> {
+  const slots = uniqueByStart(await getAvailableSlots(tenantId, serviceId, staffId, 1000));
+  const counts = new Map<string, number>();
+  for (const slot of slots) {
+    const date = getZonedDateString(new Date(slot.start_time));
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, count]) => ({ date, count }));
+}
+
+/**
+ * Day picker (also used for "other day" / paging)
+ */
+async function handleDays(
   tenant: Tenant,
   accessToken: string,
-  psid: string
+  psid: string,
+  offset: number
 ): Promise<void> {
   const state = await getOrCreateState(tenant.id, psid);
   if (!state.selected_service_id) {
@@ -488,21 +527,39 @@ async function handleMoreSlots(
     return;
   }
 
-  // Increment pagination offset
-  const currentOffset = await getSlotOffset(tenant.id, psid);
-  const newOffset = currentOffset + 5;
-  await setSlotOffset(tenant.id, psid, newOffset);
+  const days = await getAvailableDays(tenant.id, state.selected_service_id, state.selected_staff_id);
+  await messenger.sendDaySelection(accessToken, psid, days, Math.max(0, offset), {
+    serviceId: state.selected_service_id,
+    phone: tenant.phone,
+  });
+}
 
-  // Get next page of slots
-  const slots = await getAvailableSlots(
-    tenant.id,
-    state.selected_service_id,
-    state.selected_staff_id,
-    6,
-    newOffset
-  );
+/**
+ * Hour picker for the chosen day. Payload id: "YYYY-MM-DD" or "YYYY-MM-DD_<offset>"
+ */
+async function handleDate(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  rawId: string
+): Promise<void> {
+  const [date, rawOffset] = rawId.split('_');
+  const state = await getOrCreateState(tenant.id, psid);
+  if (!state.selected_service_id || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
 
-  await messenger.sendSlotSelection(accessToken, psid, slots, slots.length >= 6);
+  const all = await getAvailableSlots(tenant.id, state.selected_service_id, state.selected_staff_id, 1000);
+  const slots = uniqueByStart(all).filter((s) => getZonedDateString(new Date(s.start_time)) === date);
+
+  if (slots.length === 0) {
+    // Day filled up in the meantime: back to the day picker
+    await handleDays(tenant, accessToken, psid, 0);
+    return;
+  }
+
+  await messenger.sendHourSelection(accessToken, psid, date, slots, parseInt(rawOffset ?? '0', 10) || 0);
 }
 
 /**
