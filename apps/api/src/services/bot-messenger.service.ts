@@ -6,6 +6,9 @@
 import { sendMessage, sendUtilityMessage, type UtilityTemplate } from '../lib/facebook.js';
 import {
   formatSlotForMessenger,
+  getZonedDateParts,
+  getZonedDateString,
+  addDaysToDateString,
   generateGoogleCalendarUrl,
   MAX_ACTIVE_BOOKINGS,
   MESSENGER_WINDOW_HOURS,
@@ -190,6 +193,139 @@ export async function sendSlotSelection(
   };
 
   await sendMessage(accessToken, psid, message);
+}
+
+// -----------------------------------------------------------------------------
+// Day -> hour selection
+// -----------------------------------------------------------------------------
+
+const WEEKDAY_SHORT = ['Nd', 'Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So'];
+const WEEKDAY_FULL = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+
+/** Quick replies allow at most 13 buttons; we reserve room for "more" and "back" */
+export const DAYS_PER_PAGE = 10;
+export const HOURS_PER_PAGE = 10;
+
+function dateStringParts(dateStr: string): { day: number; month: number; weekday: number } {
+  // Noon avoids any DST edge when converting the plain date back to a weekday
+  const parts = getZonedDateParts(new Date(`${dateStr}T12:00:00Z`), 'UTC');
+  return { day: parts.day, month: parts.month, weekday: parts.weekday };
+}
+
+function dayLabel(dateStr: string): string {
+  const { day, month, weekday } = dateStringParts(dateStr);
+  const today = getZonedDateString();
+  if (dateStr === today) return `Dziś ${day}.${String(month).padStart(2, '0')}`;
+  if (dateStr === addDaysToDateString(today, 1)) return `Jutro ${day}.${String(month).padStart(2, '0')}`;
+  return `${WEEKDAY_SHORT[weekday]} ${day}.${String(month).padStart(2, '0')}`;
+}
+
+function dayLine(dateStr: string, count: number): string {
+  const { day, month, weekday } = dateStringParts(dateStr);
+  const today = getZonedDateString();
+  const prefix =
+    dateStr === today ? 'dziś' : dateStr === addDaysToDateString(today, 1) ? 'jutro' : WEEKDAY_FULL[weekday];
+  const form = count === 1 ? 'termin' : count >= 2 && count <= 4 ? 'terminy' : 'terminów';
+  return `• ${prefix} ${day}.${String(month).padStart(2, '0')} — ${count} ${form}`;
+}
+
+/**
+ * Step 1: pick a day. `days` = every date with free slots (sorted), page = offset.
+ */
+export async function sendDaySelection(
+  accessToken: string,
+  psid: string,
+  days: Array<{ date: string; count: number }>,
+  offset: number,
+  // When there are no slots: lets the customer join the waitlist for this service
+  noSlots?: { serviceId: string; phone: string | null }
+): Promise<void> {
+  if (days.length === 0) {
+    if (noSlots) {
+      await sendNoSlots(accessToken, psid, noSlots.serviceId, noSlots.phone);
+      return;
+    }
+    await sendMessage(accessToken, psid, {
+      text: 'Niestety nie ma dostępnych terminów dla tego zabiegu 😔\nSpróbuj wybrać inny zabieg.',
+      quick_replies: [{ content_type: 'text', title: '◀️ Zmień zabieg', payload: 'BOOK_START' }],
+    });
+    return;
+  }
+
+  const page = days.slice(offset, offset + DAYS_PER_PAGE);
+  const hasMore = offset + DAYS_PER_PAGE < days.length;
+
+  const quickReplies: QuickReply[] = page.map((d) => ({
+    content_type: 'text',
+    title: dayLabel(d.date),
+    payload: `DATE_${d.date}`,
+  }));
+  if (hasMore) {
+    quickReplies.push({
+      content_type: 'text',
+      title: 'Późniejsze dni →',
+      payload: `DAYS_${offset + DAYS_PER_PAGE}`,
+    });
+  }
+  if (offset > 0) {
+    quickReplies.push({
+      content_type: 'text',
+      title: '← Wcześniejsze',
+      payload: `DAYS_${Math.max(0, offset - DAYS_PER_PAGE)}`,
+    });
+  }
+  quickReplies.push({ content_type: 'text', title: '◀️ Wróć', payload: 'BOOK_START' });
+
+  await sendMessage(accessToken, psid, {
+    text: `📅 Wybierz dzień:\n\n${page.map((d) => dayLine(d.date, d.count)).join('\n')}`,
+    quick_replies: quickReplies,
+  });
+}
+
+/**
+ * Step 2: pick an hour on the chosen day.
+ */
+export async function sendHourSelection(
+  accessToken: string,
+  psid: string,
+  date: string,
+  slots: Slot[],
+  offset: number
+): Promise<void> {
+  const { day, month, weekday } = dateStringParts(date);
+  const heading = `${WEEKDAY_FULL[weekday]} ${day}.${String(month).padStart(2, '0')}`;
+
+  const page = slots.slice(offset, offset + HOURS_PER_PAGE);
+  const hasMore = offset + HOURS_PER_PAGE < slots.length;
+
+  const quickReplies: QuickReply[] = page.map((slot) => {
+    const t = getZonedDateParts(new Date(slot.start_time));
+    return {
+      content_type: 'text',
+      title: `${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`,
+      payload: `SLOT_${slot.id}`,
+    };
+  });
+  if (hasMore) {
+    quickReplies.push({
+      content_type: 'text',
+      title: 'Późniejsze →',
+      payload: `DATE_${date}_${offset + HOURS_PER_PAGE}`,
+    });
+  }
+  if (offset > 0) {
+    quickReplies.push({
+      content_type: 'text',
+      title: '← Wcześniejsze',
+      payload: `DATE_${date}_${Math.max(0, offset - HOURS_PER_PAGE)}`,
+    });
+  }
+  quickReplies.push({ content_type: 'text', title: '📅 Inny dzień', payload: 'DAYS_0' });
+
+  await sendMessage(accessToken, psid, {
+    text: `🕐 Wybierz godzinę — ${heading}:`,
+    quick_replies: quickReplies,
+  });
 }
 
 /**
