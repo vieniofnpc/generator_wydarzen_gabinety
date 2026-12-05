@@ -32,8 +32,6 @@ export const MESSENGER_WINDOW_HOURS = 24;
 // Warn waitlisted customers this long after their last message that the window is closing
 export const WAITLIST_WARNING_AFTER_HOURS = 23;
 
-export const FB_MESSAGE_TAG_REMINDER = 'CONFIRMED_EVENT_UPDATE';
-
 // Quick Reply limits
 export const MAX_QUICK_REPLIES = 13;
 export const MAX_QUICK_REPLY_TITLE_LENGTH = 20;

@@ -3,11 +3,12 @@
 // Handles sending formatted messages to Messenger
 // =============================================================================
 
-import { sendMessage } from '../lib/facebook.js';
+import { sendMessage, sendUtilityMessage, type UtilityTemplate } from '../lib/facebook.js';
 import {
   formatSlotForMessenger,
   generateGoogleCalendarUrl,
   MAX_ACTIVE_BOOKINGS,
+  MESSENGER_WINDOW_HOURS,
 } from '@slotbot/shared';
 import type {
   MessageContent,
@@ -415,8 +416,49 @@ export async function sendFallback(
   await sendMessage(accessToken, psid, message);
 }
 
+// -----------------------------------------------------------------------------
+// Proactive notifications (reminders, cancellations)
+// Inside the 24h window: plain UPDATE message. Outside: Utility template
+// (message tags like CONFIRMED_EVENT_UPDATE are no longer accepted by Meta).
+// -----------------------------------------------------------------------------
+
+/** Safety margin so a message is not sent right at the window's edge */
+const WINDOW_SAFETY_MINUTES = 30;
+
+function isInsideStandardWindow(lastMessageAt?: string | null): boolean {
+  if (!lastMessageAt) return false;
+  const last = new Date(lastMessageAt).getTime();
+  if (Number.isNaN(last)) return false;
+  const limit = last + MESSENGER_WINDOW_HOURS * 3600_000 - WINDOW_SAFETY_MINUTES * 60_000;
+  return Date.now() < limit;
+}
+
+const REMINDER_TEMPLATE: UtilityTemplate = {
+  name: 'slotbot_reminder_pl',
+  language: 'pl',
+  body:
+    'Przypomnienie o wizycie: {{1}}, usługa: {{2}}, termin: {{3}}. ' +
+    'Adres: {{4}}. Do zobaczenia!',
+  examples: ['Salon Anna', 'Manicure hybrydowy', 'jutro, 10:00', 'ul. Długa 5, Gdańsk'],
+};
+
+const CANCELLATION_TEMPLATE: UtilityTemplate = {
+  name: 'slotbot_cancellation_pl',
+  language: 'pl',
+  body:
+    'Informacja o wizycie: {{1}} odwołał(a) Twoją wizytę ({{2}}, {{3}}). ' +
+    'Powód: {{4}}. Skontaktuj się z salonem lub umów nowy termin.',
+  examples: ['Salon Anna', 'Manicure hybrydowy', 'jutro, 10:00', 'choroba'],
+};
+
+/** Template parameters must be single-line without newlines/tabs */
+function param(value: string | null | undefined, fallback = '-'): string {
+  const v = (value ?? '').replace(/[\r\n\t]+/g, ' ').trim();
+  return v || fallback;
+}
+
 /**
- * Sends reminder message (uses MESSAGE_TAG for 24h policy)
+ * Sends reminder message. Throws when it cannot be delivered.
  */
 export async function sendReminder(
   accessToken: string,
@@ -424,53 +466,69 @@ export async function sendReminder(
   booking: BookingWithDetails,
   tenant: Tenant
 ): Promise<void> {
-  const message: MessageContent = {
-    text: `Przypominamy o wizycie jutro! 💅\n\n` +
-      `📍 ${tenant.name}\n` +
-      `💅 ${booking.slot.service.name}\n` +
-      `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
-      (tenant.address ? `📍 ${tenant.address}\n` : '') +
-      `\nDo zobaczenia! ✨`,
-  };
+  if (isInsideStandardWindow(booking.customer.last_message_at)) {
+    const message: MessageContent = {
+      text: `Przypominamy o wizycie! 💅\n\n` +
+        `📍 ${tenant.name}\n` +
+        `💅 ${booking.slot.service.name}\n` +
+        `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
+        (tenant.address ? `📍 ${tenant.address}\n` : '') +
+        `\nDo zobaczenia! ✨`,
+    };
+    await sendMessage(accessToken, psid, message, 'UPDATE');
+    return;
+  }
 
-  // Use isReminder=true to use MESSAGE_TAG
-  await sendMessage(accessToken, psid, message, true);
+  await sendUtilityMessage(accessToken, psid, REMINDER_TEMPLATE, [
+    param(tenant.name),
+    param(booking.slot.service.name),
+    param(formatSlotForMessenger(booking.slot.start_time)),
+    param(tenant.address, 'zgodnie z danymi salonu'),
+  ]);
 }
 
 /**
- * Sends cancellation by salon notification
+ * Sends cancellation by salon notification. Throws when it cannot be delivered.
  */
 export async function sendSalonCancellation(
   accessToken: string,
   psid: string,
   booking: BookingWithDetails,
-  _tenant: Tenant,
+  tenant: Tenant,
   reason?: string
 ): Promise<void> {
-  let text = `Cześć ${booking.customer.first_name}!\n\n` +
-    `Niestety musimy odwołać Twoją wizytę:\n\n` +
-    `💅 ${booking.slot.service.name}\n` +
-    `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n`;
+  if (isInsideStandardWindow(booking.customer.last_message_at)) {
+    let text = `Cześć ${booking.customer.first_name}!\n\n` +
+      `Niestety musimy odwołać Twoją wizytę:\n\n` +
+      `💅 ${booking.slot.service.name}\n` +
+      `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n`;
 
-  if (reason) {
-    text += `Powód: ${reason}\n\n`;
+    if (reason) {
+      text += `Powód: ${reason}\n\n`;
+    }
+
+    text += `Przepraszamy! 🙏`;
+
+    const message: MessageContent = {
+      text,
+      quick_replies: [
+        {
+          content_type: 'text',
+          title: '📅 Nowy termin',
+          payload: 'BOOK_START',
+        },
+      ],
+    };
+    await sendMessage(accessToken, psid, message, 'UPDATE');
+    return;
   }
 
-  text += `Przepraszamy! 🙏`;
-
-  const message: MessageContent = {
-    text,
-    quick_replies: [
-      {
-        content_type: 'text',
-        title: '📅 Nowy termin',
-        payload: 'BOOK_START',
-      },
-    ],
-  };
-
-  // Use MESSAGE_TAG for notifications outside 24h window
-  await sendMessage(accessToken, psid, message, true);
+  await sendUtilityMessage(accessToken, psid, CANCELLATION_TEMPLATE, [
+    param(tenant.name),
+    param(booking.slot.service.name),
+    param(formatSlotForMessenger(booking.slot.start_time)),
+    param(reason, 'brak podanego powodu'),
+  ]);
 }
 
 // -----------------------------------------------------------------------------
@@ -591,7 +649,6 @@ export async function sendWaitlistWindowClosing(
         },
       ],
     },
-    false,
     'UPDATE'
   );
 }
@@ -624,7 +681,6 @@ export async function sendWaitlistSlotsAvailable(
       text: `🔔 Mamy wolne terminy na „${serviceName}”!\n\n${slotList}\n\nWybierz numer terminu:`,
       quick_replies: quickReplies,
     },
-    false,
     'UPDATE'
   );
 }

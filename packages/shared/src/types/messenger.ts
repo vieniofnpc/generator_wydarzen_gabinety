@@ -117,8 +117,7 @@ export function parsePayload(payload: string): {
 export interface SendMessageRequest {
   recipient: { id: string };
   message: MessageContent;
-  messaging_type: 'RESPONSE' | 'UPDATE' | 'MESSAGE_TAG';
-  tag?: 'CONFIRMED_EVENT_UPDATE';
+  messaging_type: 'RESPONSE' | 'UPDATE';
 }
 
 export type MessageContent =
