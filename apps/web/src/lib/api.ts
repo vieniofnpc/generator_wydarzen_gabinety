@@ -190,12 +190,14 @@ export const apiClient = {
   createScheduleTemplate: (data: {
     service_id: string;
     staff_id: string;
-    day_of_week: number;
+    days_of_week: number[];
     start_time: string;
     end_time: string;
     interval_min?: number;
+    horizon_weeks?: number | null;
+    end_date?: string | null;
   }) =>
-    api<{ template: any; generated: number }>('/schedule-templates', { method: 'POST', body: data }),
+    api<{ template: any; templates: any[]; generated: number }>('/schedule-templates', { method: 'POST', body: data }),
 
   updateScheduleTemplate: (id: string, data: Record<string, unknown>) =>
     api<{ template: any; generated: number }>(`/schedule-templates/${id}`, { method: 'PATCH', body: data }),

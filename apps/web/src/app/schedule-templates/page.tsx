@@ -26,6 +26,8 @@ import {
   Tabs,
   Table,
   Divider,
+  Checkbox,
+  Input,
 } from '@mantine/core';
 import { DatePickerInput, TimeInput } from '@mantine/dates';
 import { useForm } from '@mantine/form';
@@ -52,10 +54,12 @@ const DAY_NAMES = ['Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek',
 interface TemplateFormValues {
   service_id: string;
   staff_id: string;
-  day_of_week: string;
+  days_of_week: string[];
   start_time: string;
   end_time: string;
   interval_min: number | '';
+  horizon_weeks: number | '';
+  end_date: Date | null;
 }
 
 interface ExceptionFormValues {
@@ -124,6 +128,9 @@ function TemplateCard({
         <Badge variant="light" color="gray">
           {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}
         </Badge>
+        {template.end_date && (
+          <Badge variant="light" color="orange">do {dayjs(template.end_date).format('D.MM.YYYY')}</Badge>
+        )}
         {template.interval_min && (
           <Badge variant="light" color="gray">co {template.interval_min} min</Badge>
         )}
@@ -145,14 +152,17 @@ export default function ScheduleTemplatesPage() {
     initialValues: {
       service_id: '',
       staff_id: '',
-      day_of_week: '1',
+      days_of_week: ['1'],
       start_time: '09:00',
       end_time: '17:00',
       interval_min: '',
+      horizon_weeks: '',
+      end_date: null,
     },
     validate: {
       service_id: (value) => (value ? null : 'Wybierz zabieg'),
       staff_id: (value) => (value ? null : 'Wybierz pracownicę'),
+      days_of_week: (value) => (value.length > 0 ? null : 'Wybierz co najmniej jeden dzień'),
       start_time: (value) => (value ? null : 'Wprowadź godzinę rozpoczęcia'),
       end_time: (value) => (value ? null : 'Wprowadź godzinę zakończenia'),
     },
@@ -187,6 +197,13 @@ export default function ScheduleTemplatesPage() {
     queryFn: () => apiClient.getScheduleExceptions(),
   });
 
+  const { data: tenantData } = useQuery({
+    queryKey: ['tenant'],
+    queryFn: apiClient.getTenant,
+  });
+  const defaultHorizonWeeks: number =
+    (tenantData as any)?.tenant?.settings?.scheduling?.generationHorizonWeeks ?? 8;
+
   const { data: servicesData } = useQuery({
     queryKey: ['services', 'active'],
     queryFn: () => apiClient.getServices('active'),
@@ -208,17 +225,19 @@ export default function ScheduleTemplatesPage() {
       apiClient.createScheduleTemplate({
         service_id: values.service_id,
         staff_id: values.staff_id,
-        day_of_week: Number(values.day_of_week),
+        days_of_week: values.days_of_week.map(Number),
         start_time: values.start_time,
         end_time: values.end_time,
         interval_min: values.interval_min === '' ? undefined : values.interval_min,
+        horizon_weeks: values.horizon_weeks === '' ? null : values.horizon_weeks,
+        end_date: values.end_date ? dayjs(values.end_date).format('YYYY-MM-DD') : null,
       }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
       queryClient.invalidateQueries({ queryKey: ['slots'] });
       notifications.show({
         title: 'Sukces',
-        message: `Szablon zapisany. Wygenerowano ${data.generated} terminów.`,
+        message: `Zapisano ${data.templates?.length ?? 1} szablon(y). Wygenerowano ${data.generated} terminów.`,
         color: 'green',
       });
       closeModal();
@@ -234,12 +253,16 @@ export default function ScheduleTemplatesPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, values }: { id: string; values: Partial<TemplateFormValues> }) =>
-      apiClient.updateScheduleTemplate(id, {
-        ...values,
-        day_of_week: values.day_of_week !== undefined ? Number(values.day_of_week) : undefined,
+    mutationFn: ({ id, values }: { id: string; values: TemplateFormValues }) => {
+      const { days_of_week, end_date, ...rest } = values;
+      return apiClient.updateScheduleTemplate(id, {
+        ...rest,
+        day_of_week: Number(days_of_week[0]),
         interval_min: values.interval_min === '' ? null : values.interval_min,
-      }),
+        horizon_weeks: values.horizon_weeks === '' ? null : values.horizon_weeks,
+        end_date: end_date ? dayjs(end_date).format('YYYY-MM-DD') : null,
+      });
+    },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
       queryClient.invalidateQueries({ queryKey: ['slots'] });
@@ -350,11 +373,21 @@ export default function ScheduleTemplatesPage() {
     form.setValues({
       service_id: template.service_id,
       staff_id: template.staff_id,
-      day_of_week: String(template.day_of_week),
+      days_of_week: [String(template.day_of_week)],
       start_time: template.start_time.slice(0, 5),
       end_time: template.end_time.slice(0, 5),
       interval_min: template.interval_min ?? '',
+      horizon_weeks: template.horizon_weeks ?? '',
+      end_date: template.end_date ? dayjs(template.end_date).toDate() : null,
     });
+    openModal();
+  };
+
+  const handleAdd = () => {
+    setEditingTemplate(null);
+    form.reset();
+    // Domyślna liczba tygodni pochodzi z ustawień salonu
+    form.setFieldValue('horizon_weeks', defaultHorizonWeeks);
     openModal();
   };
 
@@ -422,7 +455,7 @@ export default function ScheduleTemplatesPage() {
 
         <Group justify="space-between">
           <Title order={3}>Szablony tygodniowe</Title>
-          <Button leftSection={<IconPlus size={16} />} onClick={openModal}>
+          <Button leftSection={<IconPlus size={16} />} onClick={handleAdd}>
             Dodaj szablon
           </Button>
         </Group>
@@ -575,13 +608,49 @@ export default function ScheduleTemplatesPage() {
               {...form.getInputProps('staff_id')}
             />
 
-            <Select
-              label="Dzień tygodnia"
-              data={dayOfWeekOptions}
-              required
-              allowDeselect={false}
-              {...form.getInputProps('day_of_week')}
-            />
+            {editingTemplate ? (
+              <Select
+                label="Dzień tygodnia"
+                data={dayOfWeekOptions}
+                required
+                allowDeselect={false}
+                value={form.values.days_of_week[0] ?? null}
+                onChange={(v) => form.setFieldValue('days_of_week', v ? [v] : [])}
+              />
+            ) : (
+              <Input.Wrapper
+                label="Dni tygodnia"
+                required
+                error={form.errors.days_of_week}
+              >
+                <Stack gap={6} mt={6}>
+                  <Checkbox
+                    label="Cały tydzień"
+                    checked={form.values.days_of_week.length === 7}
+                    indeterminate={
+                      form.values.days_of_week.length > 0 && form.values.days_of_week.length < 7
+                    }
+                    onChange={(e) =>
+                      form.setFieldValue(
+                        'days_of_week',
+                        e.currentTarget.checked ? dayOfWeekOptions.map((o) => o.value) : []
+                      )
+                    }
+                  />
+                  <Checkbox.Group
+                    value={form.values.days_of_week}
+                    onChange={(v) => form.setFieldValue('days_of_week', v)}
+                  >
+                    <Group gap="md">
+                      {/* Poniedziałek jako pierwszy dzień tygodnia */}
+                      {[1, 2, 3, 4, 5, 6, 0].map((i) => (
+                        <Checkbox key={i} value={String(i)} label={DAY_NAMES[i]} />
+                      ))}
+                    </Group>
+                  </Checkbox.Group>
+                </Stack>
+              </Input.Wrapper>
+            )}
 
             <Group grow>
               <TimeInput label="Od godziny" required {...form.getInputProps('start_time')} />
@@ -594,6 +663,26 @@ export default function ScheduleTemplatesPage() {
               min={5}
               max={480}
               {...form.getInputProps('interval_min')}
+            />
+
+            <NumberInput
+              label="Liczba tygodni generowania terminów"
+              description={`Domyślnie z ustawień salonu (${defaultHorizonWeeks}). Puste = zawsze wartość z ustawień.`}
+              placeholder={String(defaultHorizonWeeks)}
+              min={1}
+              max={26}
+              allowDecimal={false}
+              {...form.getInputProps('horizon_weeks')}
+            />
+
+            <DatePickerInput
+              label="Data końcowa (opcjonalnie)"
+              description="Po tej dacie (włącznie) terminy nie będą już generowane. Puste = bez końca."
+              placeholder="Brak"
+              clearable
+              minDate={new Date()}
+              locale="pl"
+              {...form.getInputProps('end_date')}
             />
 
             <Group justify="flex-end" mt="md">
