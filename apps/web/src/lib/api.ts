@@ -195,6 +195,7 @@ export const apiClient = {
     end_time: string;
     interval_min?: number;
     horizon_weeks?: number | null;
+    end_date?: string | null;
   }) =>
     api<{ template: any; templates: any[]; generated: number }>('/schedule-templates', { method: 'POST', body: data }),
 

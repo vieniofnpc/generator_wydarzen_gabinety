@@ -59,6 +59,7 @@ interface TemplateFormValues {
   end_time: string;
   interval_min: number | '';
   horizon_weeks: number | '';
+  end_date: Date | null;
 }
 
 interface ExceptionFormValues {
@@ -127,6 +128,9 @@ function TemplateCard({
         <Badge variant="light" color="gray">
           {template.start_time.slice(0, 5)}–{template.end_time.slice(0, 5)}
         </Badge>
+        {template.end_date && (
+          <Badge variant="light" color="orange">do {dayjs(template.end_date).format('D.MM.YYYY')}</Badge>
+        )}
         {template.interval_min && (
           <Badge variant="light" color="gray">co {template.interval_min} min</Badge>
         )}
@@ -153,6 +157,7 @@ export default function ScheduleTemplatesPage() {
       end_time: '17:00',
       interval_min: '',
       horizon_weeks: '',
+      end_date: null,
     },
     validate: {
       service_id: (value) => (value ? null : 'Wybierz zabieg'),
@@ -225,6 +230,7 @@ export default function ScheduleTemplatesPage() {
         end_time: values.end_time,
         interval_min: values.interval_min === '' ? undefined : values.interval_min,
         horizon_weeks: values.horizon_weeks === '' ? null : values.horizon_weeks,
+        end_date: values.end_date ? dayjs(values.end_date).format('YYYY-MM-DD') : null,
       }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['schedule-templates'] });
@@ -248,12 +254,13 @@ export default function ScheduleTemplatesPage() {
 
   const updateMutation = useMutation({
     mutationFn: ({ id, values }: { id: string; values: TemplateFormValues }) => {
-      const { days_of_week, ...rest } = values;
+      const { days_of_week, end_date, ...rest } = values;
       return apiClient.updateScheduleTemplate(id, {
         ...rest,
         day_of_week: Number(days_of_week[0]),
         interval_min: values.interval_min === '' ? null : values.interval_min,
         horizon_weeks: values.horizon_weeks === '' ? null : values.horizon_weeks,
+        end_date: end_date ? dayjs(end_date).format('YYYY-MM-DD') : null,
       });
     },
     onSuccess: (data) => {
@@ -371,6 +378,7 @@ export default function ScheduleTemplatesPage() {
       end_time: template.end_time.slice(0, 5),
       interval_min: template.interval_min ?? '',
       horizon_weeks: template.horizon_weeks ?? '',
+      end_date: template.end_date ? dayjs(template.end_date).toDate() : null,
     });
     openModal();
   };
@@ -665,6 +673,16 @@ export default function ScheduleTemplatesPage() {
               max={26}
               allowDecimal={false}
               {...form.getInputProps('horizon_weeks')}
+            />
+
+            <DatePickerInput
+              label="Data końcowa (opcjonalnie)"
+              description="Po tej dacie (włącznie) terminy nie będą już generowane. Puste = bez końca."
+              placeholder="Brak"
+              clearable
+              minDate={new Date()}
+              locale="pl"
+              {...form.getInputProps('end_date')}
             />
 
             <Group justify="flex-end" mt="md">

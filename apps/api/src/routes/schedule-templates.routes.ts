@@ -26,6 +26,7 @@ const createScheduleTemplateSchema = z.object({
   end_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)'),
   interval_min: z.number().int().min(5).max(480).optional(),
   horizon_weeks: z.number().int().min(1).max(26).nullable().optional(),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date (YYYY-MM-DD)').nullable().optional(),
 });
 
 const updateScheduleTemplateSchema = z.object({
@@ -36,6 +37,7 @@ const updateScheduleTemplateSchema = z.object({
   end_time: z.string().refine(isValidTimeFormat, 'Invalid time format (HH:MM)').optional(),
   interval_min: z.number().int().min(5).max(480).nullable().optional(),
   horizon_weeks: z.number().int().min(1).max(26).nullable().optional(),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date (YYYY-MM-DD)').nullable().optional(),
   active: z.boolean().optional(),
 });
 

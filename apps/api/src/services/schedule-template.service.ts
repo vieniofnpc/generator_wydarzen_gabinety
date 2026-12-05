@@ -121,6 +121,7 @@ export async function createScheduleTemplate(
       end_time: input.end_time,
       interval_min: input.interval_min ?? null,
       horizon_weeks: input.horizon_weeks ?? null,
+      end_date: input.end_date ?? null,
       active: true,
     })
     .select()
@@ -415,6 +416,9 @@ async function generateSlotsForTemplateWithContext(
     if (d.getDay() !== template.day_of_week) continue;
 
     const dateStr = formatDateYMD(d);
+
+    // Szablon z data koncowa nie generuje terminow po tej dacie (wlacznie)
+    if (template.end_date && dateStr > template.end_date) break;
 
     if (isDateExcepted(exceptions, template.staff_id, dateStr)) continue;
 
