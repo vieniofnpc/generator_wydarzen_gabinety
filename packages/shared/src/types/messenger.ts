@@ -85,6 +85,7 @@ export type BotPayload =
   | `CANCEL_BOOKING_${string}`
   | 'MORE_SLOTS'
   | `WAITLIST_JOIN_${string}` // id is a service UUID, or the literal 'ANY' for any service
+  | 'BOOK_DONE' // customer does not want another booking after confirmation
   | 'BACK_TO_MENU'
   | 'GET_STARTED';
 
