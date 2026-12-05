@@ -110,6 +110,7 @@ export interface Service {
   tenant_id: string; // FK → tenants
   name: string;
   duration_min: number;
+  buffer_min: number; // przerwa po zabiegu (min) - pracownica nie przyjmie w tym czasie kolejnej wizyty
   price: number | null; // decimal
   show_price: boolean;
   active: boolean;
@@ -249,6 +250,7 @@ export interface UpdateTenantInput {
 export interface CreateServiceInput {
   name: string;
   duration_min: number;
+  buffer_min?: number;
   price?: number;
   show_price?: boolean;
 }
@@ -256,6 +258,7 @@ export interface CreateServiceInput {
 export interface UpdateServiceInput {
   name?: string;
   duration_min?: number;
+  buffer_min?: number;
   price?: number | null;
   show_price?: boolean;
   active?: boolean;

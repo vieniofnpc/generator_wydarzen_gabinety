@@ -68,6 +68,7 @@ export async function createService(
       tenant_id: tenantId,
       name: input.name,
       duration_min: input.duration_min,
+      buffer_min: input.buffer_min ?? 0,
       price: input.price ?? null,
       show_price: input.show_price ?? true,
       active: true,
