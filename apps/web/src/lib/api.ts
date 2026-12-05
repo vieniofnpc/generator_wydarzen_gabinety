@@ -128,7 +128,7 @@ export const apiClient = {
 
   getStaffMember: (id: string) => api<{ staff: any }>(`/staff/${id}`),
 
-  createStaff: (data: { name: string }) =>
+  createStaff: (data: { name: string; service_ids?: string[] }) =>
     api<{ staff: any }>('/staff', { method: 'POST', body: data }),
 
   updateStaff: (id: string, data: Record<string, unknown>) =>
