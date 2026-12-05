@@ -14,7 +14,7 @@ import type {
   Service,
 } from '@slotbot/shared';
 import dayjs from 'dayjs';
-import 'dayjs/locale/pl';
+import 'dayjs/locale/pl.js';
 
 dayjs.locale('pl');
 
