@@ -248,6 +248,28 @@ export async function sendBookingConfirmation(
   };
 
   await sendMessage(accessToken, psid, cardMessage);
+
+  // Offer another booking
+  await sendMessage(accessToken, psid, {
+    text: 'Chcesz zarezerwować kolejny zabieg? 💅',
+    quick_replies: [
+      { content_type: 'text', title: '💅 Kolejny zabieg', payload: 'BOOK_START' },
+      { content_type: 'text', title: '👌 To wszystko', payload: 'BOOK_DONE' },
+    ],
+  });
+}
+
+/**
+ * Sends goodbye after the customer declined another booking
+ */
+export async function sendBookingDone(accessToken: string, psid: string): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text: 'Dziękujemy i do zobaczenia! ✨ Gdybyś czegoś potrzebowała, wybierz opcję poniżej.',
+    quick_replies: [
+      { content_type: 'text', title: '📋 Moje wizyty', payload: 'BOOK_MANAGE' },
+      { content_type: 'text', title: '◀️ Menu', payload: 'BACK_TO_MENU' },
+    ],
+  });
 }
 
 /**

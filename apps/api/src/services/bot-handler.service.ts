@@ -106,6 +106,10 @@ async function handlePayload(
       await handleBookStart(tenant, accessToken, psid);
       break;
 
+    case 'BOOK_DONE':
+      await messenger.sendBookingDone(accessToken, psid);
+      break;
+
     case 'SERVICE':
       await handleServiceSelection(tenant, accessToken, psid, parsed.id!);
       break;
