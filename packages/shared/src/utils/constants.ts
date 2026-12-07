@@ -6,8 +6,8 @@
 // Lock timeout in minutes (PRD Section 6)
 export const SLOT_LOCK_TIMEOUT_MIN = 10;
 
-// Maximum active bookings per customer (PRD Section 8.7)
-export const MAX_ACTIVE_BOOKINGS = 3;
+// Maximum active (future, confirmed) bookings per customer
+export const MAX_ACTIVE_BOOKINGS = 5;
 
 // Booking horizon in days (PRD Section 20)
 export const BOOKING_HORIZON_DAYS = 30;

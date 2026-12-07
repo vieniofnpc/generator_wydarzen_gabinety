@@ -264,15 +264,17 @@ export async function cancelBookingBySalon(
 }
 
 /**
- * Counts active bookings for a customer
+ * Counts active bookings for a customer: confirmed and still in the future.
+ * Visits that already took place stay CONFIRMED in the database, so they must be
+ * excluded here (same rule as getCustomerBookings, i.e. the "Moje wizyty" list).
  */
 export async function countActiveBookings(
   tenantId: string,
   customerId: string
 ): Promise<number> {
-  const { count, error } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('bookings')
-    .select('*', { count: 'exact', head: true })
+    .select('id, slot:slots(start_time)')
     .eq('tenant_id', tenantId)
     .eq('customer_id', customerId)
     .eq('status', 'CONFIRMED');
@@ -281,7 +283,12 @@ export async function countActiveBookings(
     throw new Error(`Failed to count bookings: ${error.message}`);
   }
 
-  return count ?? 0;
+  const now = new Date().toISOString();
+  return ((data ?? []) as unknown as Array<{ slot: { start_time: string } | { start_time: string }[] | null }>)
+    .filter((b) => {
+      const slot = Array.isArray(b.slot) ? b.slot[0] : b.slot;
+      return !!slot && slot.start_time >= now;
+    }).length;
 }
 
 /**
