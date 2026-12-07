@@ -70,7 +70,17 @@ interface SlotGroup {
   lockedCount: number;
 }
 
-function SlotStatusBadge({ status }: { status: string }) {
+function SlotStatusBadge({ status, blocked }: { status: string; blocked?: boolean }) {
+  if (status === 'FREE' && blocked) {
+    return (
+      <Tooltip label="Koliduje z rezerwacją tej pracownicy (lub przerwą po zabiegu), więc klientki go nie zobaczą">
+        <Badge color="gray" variant="light" size="sm">
+          Zasłonięty
+        </Badge>
+      </Tooltip>
+    );
+  }
+
   const colors: Record<string, string> = {
     FREE: 'green',
     LOCKED: 'yellow',
@@ -118,7 +128,7 @@ function groupSlots(slots: any[]): SlotGroup[] {
 
     groups[key].slots.push(slot);
 
-    if (slot.status === 'FREE') groups[key].freeCount++;
+    if (slot.status === 'FREE' && !slot.blocked) groups[key].freeCount++;
     else if (slot.status === 'CONFIRMED') groups[key].confirmedCount++;
     else if (slot.status === 'LOCKED') groups[key].lockedCount++;
   });
@@ -545,7 +555,7 @@ export default function SlotsPage() {
                             <Text size="sm">{slot.staff?.name ?? '—'}</Text>
                           </Table.Td>
                           <Table.Td>
-                            <SlotStatusBadge status={slot.status} />
+                            <SlotStatusBadge status={slot.status} blocked={slot.blocked} />
                           </Table.Td>
                           <Table.Td>
                             {slot.status === 'FREE' && (

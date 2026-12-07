@@ -66,7 +66,27 @@ export async function getSlots(
     throw new Error(`Failed to get slots: ${error.message}`);
   }
 
-  return data as unknown as SlotWithService[];
+  const slots = data as unknown as SlotWithService[];
+
+  // Mark FREE slots that are covered by a booking of the same staff member
+  if (options.includeService && slots.length > 0) {
+    const freeSlots = slots.filter((s) => s.status === 'FREE' && s.staff_id);
+    if (freeSlots.length > 0) {
+      const times = freeSlots.map((s) => new Date(s.start_time).getTime());
+      const staffIds = [...new Set(freeSlots.map((s) => s.staff_id as string))];
+      const busy = await getBusyRanges(
+        tenantId,
+        staffIds,
+        new Date(Math.min(...times)),
+        new Date(Math.max(...times))
+      );
+      for (const slot of freeSlots) {
+        slot.blocked = overlapsBusy(slot, slot.service?.buffer_min ?? 0, busy);
+      }
+    }
+  }
+
+  return slots;
 }
 
 interface BusyRange {
