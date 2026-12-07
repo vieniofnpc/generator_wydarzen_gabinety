@@ -63,7 +63,7 @@ Struktura CRUD analogiczna do `staff.service.ts` (soft-delete/restore/permanent-
 - **`createBooking(tenantId, customerId, slotId, psid)`** — najpierw `confirmSlot` (atomowo), potem insert do `bookings`. Jeśli insert się nie powiedzie, **rollback**: `releaseSlot`. Loguje `BOOKING_CREATED` w `activity_log`.
 - `cancelBooking` — anulowanie przez klientkę (status → `CANCELLED`, `cancelled_at`), zwalnia slot, loguje `BOOKING_CANCELLED`.
 - `cancelBookingBySalon` — analogiczne, ale loguje `BOOKING_CANCELLED_BY_SALON` z opcjonalnym `reason`, zwraca też dane klientki (do wysyłki powiadomienia).
-- `countActiveBookings` — użyte do wymuszenia limitu `MAX_ACTIVE_BOOKINGS` (3) w bocie.
+- `countActiveBookings` — użyte do wymuszenia limitu `MAX_ACTIVE_BOOKINGS` (5) w bocie; liczy tylko potwierdzone rezerwacje z terminem w przyszłości (odbyte wizyty zostają `CONFIRMED`, ale się nie liczą).
 - `getBookingStats` — agreguje liczby rezerwacji/zrealizowanych/anulowanych dla dziś/tygodnia/miesiąca w jednym zapytaniu + przetwarzaniu w pamięci.
 
 ## `customer.service.ts` (klientki)

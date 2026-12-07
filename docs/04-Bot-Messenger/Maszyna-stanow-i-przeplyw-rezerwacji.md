@@ -45,7 +45,7 @@ Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrze�
 ### 2. Start rezerwacji (`BOOK_START`)
 
 `handleBookStart`:
-1. Sprawdza limit aktywnych rezerwacji (`MAX_ACTIVE_BOOKINGS = 3`) — jeśli przekroczony, wysyła `sendMaxBookingsReached` i **nie zmienia stanu**.
+1. Sprawdza limit aktywnych rezerwacji (`MAX_ACTIVE_BOOKINGS = 5`; liczą się tylko potwierdzone wizyty w przyszłości, odbyte nie) — jeśli przekroczony, wysyła `sendMaxBookingsReached` i **nie zmienia stanu**.
 2. Pobiera aktywne zabiegi (`getServices(tenantId, 'active')`).
 3. Wysyła listę zabiegów jako quick replies (max 10, tytuły ucinane do 20 znaków, z ceną jeśli `showPrices` i `show_price` zabiegu włączone), payload `SERVICE_<id>`.
 4. Przejście → `SELECT_SERVICE`.
@@ -114,7 +114,7 @@ Każdy `try/catch` na poziomie `handleMessengerEvent` przechwytuje nieoczekiwane
 | Stała | Wartość | Znaczenie |
 |---|---|---|
 | `SLOT_LOCK_TIMEOUT_MIN` | 10 min | Czas trzymania blokady slotu |
-| `MAX_ACTIVE_BOOKINGS` | 3 | Limit jednoczesnych aktywnych rezerwacji klientki |
+| `MAX_ACTIVE_BOOKINGS` | 5 | Limit jednoczesnych aktywnych (przyszłych) rezerwacji klientki |
 | `BOOKING_HORIZON_DAYS` | 30 dni | Jak daleko w przód pokazywane są terminy |
 | `CRON_INTERVAL_MIN` | 5 min | Częstotliwość zadań cyklicznych |
 | `REMINDER_24H_MIN` / `REMINDER_2H_MIN` | 1440 / 120 min | Progi przypomnień |
