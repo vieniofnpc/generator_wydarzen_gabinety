@@ -68,15 +68,18 @@ export const DEFAULT_TENANT_SETTINGS = {
 
 // State machine valid transitions (PRD Section 6)
 export const VALID_STATE_TRANSITIONS: Record<string, string[]> = {
-  NEW: ['WELCOME'],
+  // BOOK_START can arrive from any resting state (persistent menu, "Kolejny zabieg"), so those
+  // states must allow SELECT_SERVICE. A rejected transition is silently ignored and would
+  // leave selected_service_id unsaved, which sends the customer into the fallback loop.
+  NEW: ['WELCOME', 'SELECT_SERVICE'],
   WELCOME: ['SELECT_SERVICE', 'MANAGE_MENU'],
   SELECT_SERVICE: ['SELECT_STAFF', 'SELECT_SLOT', 'WELCOME'], // SELECT_SLOT direct path used when ≤1 qualified staff (silent skip)
   SELECT_STAFF: ['SELECT_SLOT', 'SELECT_SERVICE', 'WELCOME'],
   SELECT_SLOT: ['CONFIRMATION', 'SELECT_SERVICE', 'SELECT_STAFF', 'WELCOME'],
   CONFIRMATION: ['BOOKED', 'SELECT_SLOT', 'WELCOME'],
-  BOOKED: ['MANAGE_MENU', 'WELCOME'],
-  MANAGE_MENU: ['CANCELLED', 'WELCOME'],
-  CANCELLED: ['WELCOME'],
+  BOOKED: ['MANAGE_MENU', 'SELECT_SERVICE', 'WELCOME'],
+  MANAGE_MENU: ['CANCELLED', 'SELECT_SERVICE', 'WELCOME'],
+  CANCELLED: ['SELECT_SERVICE', 'WELCOME'],
 };
 
 // Polish day names

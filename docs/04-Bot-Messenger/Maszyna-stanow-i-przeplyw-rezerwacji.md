@@ -17,18 +17,18 @@ Zobacz też: [[Integracja-Facebook-Messenger]], [[Schemat-bazy-danych]]
 ## Dozwolone przejścia (`VALID_STATE_TRANSITIONS`, `packages/shared/src/utils/constants.ts`)
 
 ```
-NEW            → WELCOME
+NEW            → WELCOME, SELECT_SERVICE
 WELCOME        → SELECT_SERVICE, MANAGE_MENU
 SELECT_SERVICE → SELECT_STAFF, SELECT_SLOT, WELCOME
 SELECT_STAFF   → SELECT_SLOT, SELECT_SERVICE, WELCOME
 SELECT_SLOT    → CONFIRMATION, SELECT_SERVICE, SELECT_STAFF, WELCOME
 CONFIRMATION   → BOOKED, SELECT_SLOT, WELCOME
-BOOKED         → MANAGE_MENU, WELCOME
-MANAGE_MENU    → CANCELLED, WELCOME
-CANCELLED      → WELCOME
+BOOKED         → MANAGE_MENU, SELECT_SERVICE, WELCOME
+MANAGE_MENU    → CANCELLED, SELECT_SERVICE, WELCOME
+CANCELLED      → SELECT_SERVICE, WELCOME
 ```
 
-Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrzeżenie i **zwraca bieżący stan bez zmian**.
+Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrzeżenie i **zwraca bieżący stan bez zmian** (razem z nim nie zapisują się też `selected_service_id` / `selected_staff_id`). Dlatego każdy stan, w którym klientka może kliknąć „Zarezerwuj wizytę” (`BOOK_START`), musi dopuszczać przejście do `SELECT_SERVICE` — inaczej wybór zabiegu się nie zapisze, a kolejne kroki kończą się komunikatem „Użyj przycisków poniżej” (poprawione po błędzie z `MANAGE_MENU`).
 
 > **Uwaga:** w aktualnej implementacji `bot-handler.service.ts::handleSlotSelection` po zablokowaniu slotu **od razu** wywołuje `handleConfirmBookingInternal` (auto-potwierdzenie), pomijając osobny krok interakcji w stanie `CONFIRMATION`. Stan `CONFIRMATION` jest zdefiniowany w typach/tabeli przejść, ale bieżący uproszczony flow "wybór terminu = rezerwacja" nie wykorzystuje go jako oddzielnego kroku wymagającego dodatkowego kliknięcia.
 
