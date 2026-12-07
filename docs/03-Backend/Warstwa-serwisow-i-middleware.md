@@ -63,8 +63,12 @@ Struktura CRUD analogiczna do `staff.service.ts` (soft-delete/restore/permanent-
 - **`createBooking(tenantId, customerId, slotId, psid)`** — najpierw `confirmSlot` (atomowo), potem insert do `bookings`. Jeśli insert się nie powiedzie, **rollback**: `releaseSlot`. Loguje `BOOKING_CREATED` w `activity_log`.
 - `cancelBooking` — anulowanie przez klientkę (status → `CANCELLED`, `cancelled_at`), zwalnia slot, loguje `BOOKING_CANCELLED`.
 - `cancelBookingBySalon` — analogiczne, ale loguje `BOOKING_CANCELLED_BY_SALON` z opcjonalnym `reason`, zwraca też dane klientki (do wysyłki powiadomienia).
-- `countActiveBookings` — użyte do wymuszenia limitu `MAX_ACTIVE_BOOKINGS` (5) w bocie; liczy tylko potwierdzone rezerwacje z terminem w przyszłości (odbyte wizyty zostają `CONFIRMED`, ale się nie liczą).
-- `getBookingStats` — agreguje liczby rezerwacji/zrealizowanych/anulowanych dla dziś/tygodnia/miesiąca w jednym zapytaniu + przetwarzaniu w pamięci.
+- `countActiveBookings` — użyte do wymuszenia limitu `MAX_ACTIVE_BOOKINGS` (5) w bocie; liczy tylko potwierdzone rezerwacje z terminem w przyszłości (odbyte przechodzą w `COMPLETED` przy najbliższym przebiegu crona, a do tego czasu odsiewa je sprawdzenie `start_time`).
+- `getBookingStats` — agreguje liczby rezerwacji/zrealizowanych/anulowanych/nieobecności (`no_show`) dla dziś/tygodnia/miesiąca w jednym zapytaniu + przetwarzaniu w pamięci.
+- **Cykl życia statusu rezerwacji** (`VALID_BOOKING_STATUS_TRANSITIONS`, `isValidBookingStatusTransition` w `packages/shared`): `CONFIRMED` → `COMPLETED` (cron) / `NO_SHOW` / `CANCELLED`; `COMPLETED` ↔ `NO_SHOW`; `CANCELLED` końcowy. `cancelBooking` i `cancelBookingBySalon` przyjmują tylko `CONFIRMED` (`assertCancellable`) — odbytej wizyty nie można odwołać, bo zwolniłoby to slot z przeszłości.
+- **`markCompletedBookings()`** — wołane z crona: rezerwacje `CONFIRMED` z `slot.end_time` w przeszłości → `COMPLETED` (partiami po 500, idempotentne; błąd nie blokuje reszty zadań crona).
+- **`markBookingNoShow` / `revertBookingNoShow`** — ręczne oznaczenie nieobecności (dopiero gdy `slot.start_time` minął; z `CONFIRMED` lub `COMPLETED`) i jego cofnięcie do `COMPLETED`. Logują `BOOKING_NO_SHOW` / `BOOKING_NO_SHOW_REVERTED`; zmiana statusu jest warunkowa (`.eq('status', <poprzedni>)`), więc równoległa zmiana nie zostanie nadpisana.
+- `getBookings` dokleja do każdej rezerwacji `customer_no_shows` (liczba nieobecności klientki). `getTodayBookings` zwraca rezerwacje `CONFIRMED`, `COMPLETED` i `NO_SHOW` (nie odwołane).
 
 ## `customer.service.ts` (klientki)
 
@@ -94,7 +98,7 @@ Zbiór funkcji budujących i wysyłających konkretne wiadomości Messenger (pow
 ## `scheduler.service.ts` — zadania CRON
 
 `runScheduledTasks()`:
-1. `cleanupExpiredLocks()` (z `slot.service`).
+1. `cleanupExpiredLocks()` (z `slot.service`), a zaraz po nim `markCompletedBookings()` (z `booking.service`) — zakończone wizyty dostają status `COMPLETED`; wynik w odpowiedzi crona jako `bookingsCompleted`.
 2. `sendExpiredLockNotifications()` — **jawny no-op** (udokumentowany w kodzie): `cleanupExpiredLocks()` czyści `locked_by_psid` przy wygaśnięciu blokady, więc nie ma wiarygodnego sposobu odpytania "niedawno wygasłe blokady" bez osobnego śledzenia wygaśnięć (np. przez `activity_log`); logika oparta jest na czyszczeniu blokad i maszynie stanów.
 3. `send24hReminders()` / `send2hReminders()` — znajdują rezerwacje `CONFIRMED`, których `slot.start_time` przypada za ~24h/~2h (okno ±5 minut), sprawdzają flagę w `tenant.settings.notifications`, deduplikują przez `activity_log` (`REMINDER_SENT` + `details.booking_id` + `details.type`), wysyłają przez `sendReminder`: w oknie 24 h od ostatniej wiadomości klientki zwykła wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]).
 4. `generateSlotsFromTemplates()` *(dodane 2026-08-03, z `schedule-template.service.ts`)* — dogenerowuje sloty z cyklicznych szablonów grafiku dla wszystkich tenantów, utrzymując rolling horizon; idempotentne (bezpieczne przy powtarzalnym wywołaniu co 5 minut), błędy per-tenant/szablon nie przerywają reszty. Wynik (`slotsGenerated`) dołączany do odpowiedzi `POST /cron/run`.

@@ -32,6 +32,8 @@ import {
   IconAlertCircle,
   IconUser,
   IconClock,
+  IconUserOff,
+  IconArrowBackUp,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import dayjs from 'dayjs';
@@ -39,13 +41,18 @@ import 'dayjs/locale/pl';
 
 dayjs.locale('pl');
 
+const BOOKING_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  CONFIRMED: { label: 'Potwierdzona', color: 'green' },
+  COMPLETED: { label: 'Odbyta', color: 'teal' },
+  NO_SHOW: { label: 'Nie stawiła się', color: 'orange' },
+  CANCELLED: { label: 'Odwołana', color: 'red' },
+};
+
 function BookingStatusBadge({ status }: { status: string }) {
+  const { label, color } = BOOKING_STATUS_LABELS[status] ?? { label: status, color: 'gray' };
   return (
-    <Badge
-      color={status === 'CONFIRMED' ? 'green' : 'red'}
-      variant="light"
-    >
-      {status === 'CONFIRMED' ? 'Potwierdzona' : 'Odwołana'}
+    <Badge color={color} variant="light">
+      {label}
     </Badge>
   );
 }
@@ -82,6 +89,50 @@ export default function BookingsPage() {
       notifications.show({
         title: 'Błąd',
         message: error instanceof Error ? error.message : 'Nie udało się odwołać wizyty',
+        color: 'red',
+      });
+    },
+  });
+
+  const refreshAfterStatusChange = () => {
+    queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    queryClient.invalidateQueries({ queryKey: ['bookings-calendar'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
+  const noShowMutation = useMutation({
+    mutationFn: (id: string) => apiClient.markBookingNoShow(id),
+    onSuccess: () => {
+      refreshAfterStatusChange();
+      notifications.show({
+        title: 'Oznaczono nieobecność',
+        message: 'Możesz to cofnąć w zakładce „Nie stawiła się”',
+        color: 'orange',
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się oznaczyć nieobecności',
+        color: 'red',
+      });
+    },
+  });
+
+  const revertNoShowMutation = useMutation({
+    mutationFn: (id: string) => apiClient.revertBookingNoShow(id),
+    onSuccess: () => {
+      refreshAfterStatusChange();
+      notifications.show({
+        title: 'Cofnięto',
+        message: 'Wizyta wróciła do statusu „Odbyta”',
+        color: 'green',
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się cofnąć oznaczenia',
         color: 'red',
       });
     },
@@ -129,6 +180,8 @@ export default function BookingsPage() {
             onChange={setStatusFilter}
             data={[
               { label: 'Potwierdzone', value: 'CONFIRMED' },
+              { label: 'Odbyte', value: 'COMPLETED' },
+              { label: 'Nie stawiła się', value: 'NO_SHOW' },
               { label: 'Odwołane', value: 'CANCELLED' },
             ]}
           />
@@ -173,6 +226,11 @@ export default function BookingsPage() {
                       <Group gap="xs">
                         <IconUser size={14} />
                         {booking.customer.first_name}
+                        {booking.customer_no_shows > 0 && (
+                          <Badge color="orange" variant="outline" size="xs">
+                            nieobecności: {booking.customer_no_shows}
+                          </Badge>
+                        )}
                       </Group>
                     </Table.Td>
                     <Table.Td>{booking.slot.service?.name || '-'}</Table.Td>
@@ -181,16 +239,44 @@ export default function BookingsPage() {
                       <BookingStatusBadge status={booking.status} />
                     </Table.Td>
                     <Table.Td>
-                      {booking.status === 'CONFIRMED' && (
-                        <ActionIcon
-                          color="red"
-                          variant="subtle"
-                          onClick={() => handleCancelClick(booking)}
-                          title="Odwołaj wizytę"
-                        >
-                          <IconX size={16} />
-                        </ActionIcon>
-                      )}
+                      <Group gap={4} wrap="nowrap">
+                        {/* No-show only makes sense once the visit has started */}
+                        {(booking.status === 'CONFIRMED' || booking.status === 'COMPLETED') &&
+                          dayjs(booking.slot.start_time).isBefore(dayjs()) && (
+                            <ActionIcon
+                              color="orange"
+                              variant="subtle"
+                              onClick={() => noShowMutation.mutate(booking.id)}
+                              loading={noShowMutation.isPending && noShowMutation.variables === booking.id}
+                              title="Oznacz: klientka się nie stawiła"
+                            >
+                              <IconUserOff size={16} />
+                            </ActionIcon>
+                          )}
+                        {booking.status === 'NO_SHOW' && (
+                          <ActionIcon
+                            color="green"
+                            variant="subtle"
+                            onClick={() => revertNoShowMutation.mutate(booking.id)}
+                            loading={
+                              revertNoShowMutation.isPending && revertNoShowMutation.variables === booking.id
+                            }
+                            title="Cofnij: wizyta jednak się odbyła"
+                          >
+                            <IconArrowBackUp size={16} />
+                          </ActionIcon>
+                        )}
+                        {booking.status === 'CONFIRMED' && (
+                          <ActionIcon
+                            color="red"
+                            variant="subtle"
+                            onClick={() => handleCancelClick(booking)}
+                            title="Odwołaj wizytę"
+                          >
+                            <IconX size={16} />
+                          </ActionIcon>
+                        )}
+                      </Group>
                     </Table.Td>
                   </Table.Tr>
                 ))}

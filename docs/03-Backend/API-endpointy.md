@@ -101,11 +101,13 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/?status&date_from&date_to&customer_id` | Lista rezerwacji z filtrami. |
+| GET | `/?status&date_from&date_to&customer_id` | Lista rezerwacji z filtrami. `status` to jeden status lub lista po przecinku (`CONFIRMED,COMPLETED,NO_SHOW`); statusy: `CONFIRMED`, `COMPLETED`, `NO_SHOW`, `CANCELLED`. Każda rezerwacja ma `customer_no_shows` — ile razy ta klientka się nie stawiła. |
 | GET | `/today` | Rezerwacje na dziś. |
-| GET | `/stats` | Statystyki (dzień/tydzień/miesiąc: liczba rezerwacji, zrealizowane, anulowane). |
+| GET | `/stats` | Statystyki (dzień/tydzień/miesiąc: liczba rezerwacji, zrealizowane, anulowane, nieobecności `no_show`). |
 | GET | `/:id` | Pojedyncza rezerwacja. |
-| POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger: w oknie 24 h wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]). Pole `customer_notified` jest `true` tylko, gdy wiadomość faktycznie wyszła. |
+| POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger: w oknie 24 h wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]). Pole `customer_notified` jest `true` tylko, gdy wiadomość faktycznie wyszła. Odwołać można tylko rezerwację `CONFIRMED` (odbytą lub oznaczoną jako nieobecność — `NOT_CANCELLABLE`). |
+| POST | `/:id/no-show` | Oznacza, że klientka się nie stawiła (`NO_SHOW`). Dozwolone dopiero po rozpoczęciu wizyty (`VISIT_NOT_STARTED`), z `CONFIRMED` lub `COMPLETED`; loguje `BOOKING_NO_SHOW`. Błędy: `ALREADY_NO_SHOW`, `INVALID_STATUS` (np. odwołana), `NOT_FOUND`. |
+| DELETE | `/:id/no-show` | Cofa oznaczenie nieobecności — rezerwacja wraca do `COMPLETED` (`NOT_NO_SHOW`, jeśli nie była oznaczona); loguje `BOOKING_NO_SHOW_REVERTED`. |
 
 ## `/api/v1/dashboard` (wymaga auth)
 

@@ -9,7 +9,9 @@
 
 export type SlotStatus = 'FREE' | 'LOCKED' | 'CONFIRMED';
 
-export type BookingStatus = 'CONFIRMED' | 'CANCELLED';
+// CONFIRMED -> COMPLETED is set automatically by the cron once the slot has ended;
+// NO_SHOW is marked manually by the salon (customer did not show up)
+export type BookingStatus = 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED';
 
 export type CustomerState =
   | 'NEW'
@@ -26,6 +28,8 @@ export type ActivityAction =
   | 'BOOKING_CREATED'
   | 'BOOKING_CANCELLED'
   | 'BOOKING_CANCELLED_BY_SALON'
+  | 'BOOKING_NO_SHOW'
+  | 'BOOKING_NO_SHOW_REVERTED'
   | 'REMINDER_SENT'
   | 'CUSTOMER_CREATED'
   | 'SLOT_LOCKED'
@@ -224,6 +228,8 @@ export interface SlotWithService extends Slot {
 export interface BookingWithDetails extends Booking {
   customer: Customer;
   slot: SlotWithService;
+  /** How many times this customer did not show up (NO_SHOW); set by the bookings list API */
+  customer_no_shows?: number;
 }
 
 export interface TenantWithUser extends Tenant {

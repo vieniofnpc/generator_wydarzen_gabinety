@@ -242,6 +242,13 @@ export const apiClient = {
       body: { notify_customer: notifyCustomer, reason },
     }),
 
+  // Customer did not show up (only once the visit has started); DELETE reverts the mark
+  markBookingNoShow: (id: string) =>
+    api<{ booking: any }>(`/bookings/${id}/no-show`, { method: 'POST' }),
+
+  revertBookingNoShow: (id: string) =>
+    api<{ booking: any }>(`/bookings/${id}/no-show`, { method: 'DELETE' }),
+
   // Dashboard
   getDashboard: () =>
     api<{ stats: any; today_bookings: any[]; services_count: number }>('/dashboard'),

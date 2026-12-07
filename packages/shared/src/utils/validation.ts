@@ -2,8 +2,15 @@
 // Validation utilities
 // =============================================================================
 
-import { VALID_STATE_TRANSITIONS } from './constants.js';
-import type { CustomerState } from '../types/database.js';
+import { VALID_STATE_TRANSITIONS, VALID_BOOKING_STATUS_TRANSITIONS } from './constants.js';
+import type { CustomerState, BookingStatus } from '../types/database.js';
+
+/**
+ * Validates if a booking status change is allowed
+ */
+export function isValidBookingStatusTransition(from: BookingStatus, to: BookingStatus): boolean {
+  return VALID_BOOKING_STATUS_TRANSITIONS[from]?.includes(to) ?? false;
+}
 
 /**
  * Validates if a state transition is allowed
