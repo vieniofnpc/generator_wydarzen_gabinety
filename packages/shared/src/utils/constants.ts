@@ -82,6 +82,16 @@ export const VALID_STATE_TRANSITIONS: Record<string, string[]> = {
   CANCELLED: ['SELECT_SERVICE', 'WELCOME'],
 };
 
+// Booking status transitions. COMPLETED is set by the cron after the slot ends;
+// NO_SHOW is marked by the salon and can be reverted to COMPLETED (mistaken click).
+// Finished bookings (COMPLETED / NO_SHOW) cannot be cancelled: the slot is in the past.
+export const VALID_BOOKING_STATUS_TRANSITIONS: Record<string, string[]> = {
+  CONFIRMED: ['COMPLETED', 'NO_SHOW', 'CANCELLED'],
+  COMPLETED: ['NO_SHOW'],
+  NO_SHOW: ['COMPLETED'],
+  CANCELLED: [],
+};
+
 // Polish day names
 export const POLISH_DAYS = [
   'Niedz',

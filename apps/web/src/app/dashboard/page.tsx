@@ -26,9 +26,17 @@ import {
   IconX,
   IconClock,
   IconAlertCircle,
+  IconUserOff,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
+
+const BOOKING_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  CONFIRMED: { label: 'Potwierdzona', color: 'green' },
+  COMPLETED: { label: 'Odbyta', color: 'teal' },
+  NO_SHOW: { label: 'Nie stawiła się', color: 'orange' },
+  CANCELLED: { label: 'Odwołana', color: 'red' },
+};
 
 function StatCard({
   title,
@@ -80,10 +88,10 @@ function BookingCard({
           <Text fw={500}>{booking.time}</Text>
         </Group>
         <Badge
-          color={booking.status === 'CONFIRMED' ? 'green' : 'red'}
+          color={(BOOKING_STATUS_LABELS[booking.status] ?? { color: 'gray' }).color}
           variant="light"
         >
-          {booking.status === 'CONFIRMED' ? 'Potwierdzona' : 'Odwołana'}
+          {(BOOKING_STATUS_LABELS[booking.status] ?? { label: booking.status }).label}
         </Badge>
       </Group>
       <Text size="sm" c="dimmed">
@@ -140,13 +148,13 @@ export default function DashboardPage() {
 
         {/* Stats */}
         {isLoading ? (
-          <SimpleGrid cols={{ base: 2, md: 4 }}>
-            {[1, 2, 3, 4].map((i) => (
+          <SimpleGrid cols={{ base: 2, md: 5 }}>
+            {[1, 2, 3, 4, 5].map((i) => (
               <Skeleton key={i} height={80} radius="md" />
             ))}
           </SimpleGrid>
         ) : (
-          <SimpleGrid cols={{ base: 2, md: 4 }}>
+          <SimpleGrid cols={{ base: 2, md: 5 }}>
             <StatCard
               title="Wizyty dziś"
               value={data?.stats.today.bookings ?? 0}
@@ -164,6 +172,12 @@ export default function DashboardPage() {
               value={data?.stats.month.completed ?? 0}
               icon={IconCheck}
               color="green"
+            />
+            <StatCard
+              title="Nie stawiła się"
+              value={data?.stats.month.no_show ?? 0}
+              icon={IconUserOff}
+              color="orange"
             />
             <StatCard
               title="Odwołane"

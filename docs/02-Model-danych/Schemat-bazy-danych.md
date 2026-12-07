@@ -140,7 +140,7 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `tenant_id` | UUID FK → tenants | |
 | `customer_id` | UUID FK → customers | |
 | `slot_id` | UUID FK → slots | |
-| `status` | ENUM `CONFIRMED`/`CANCELLED` | |
+| `status` | ENUM `CONFIRMED`/`COMPLETED`/`NO_SHOW`/`CANCELLED` | `CONFIRMED` → `COMPLETED` automatycznie (cron, po `slots.end_time`); `NO_SHOW` (klientka się nie stawiła) oznacza ręcznie salon, można cofnąć do `COMPLETED`; `CANCELLED` jest końcowy. `COMPLETED` i `NO_SHOW` nie da się odwołać. Wartości dodane w migracji 013, backfill w 014 |
 | `created_at`, `cancelled_at` | TIMESTAMPTZ | |
 
 ### `customer_state` (stan rozmowy bota)
@@ -159,7 +159,7 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `id` | UUID PK | |
 | `tenant_id` | UUID FK → tenants | |
 | `customer_id` | UUID FK → customers, `ON DELETE SET NULL` | |
-| `action` | ENUM: `BOOKING_CREATED`, `BOOKING_CANCELLED`, `BOOKING_CANCELLED_BY_SALON`, `REMINDER_SENT`, `CUSTOMER_CREATED`, `SLOT_LOCKED`, `SLOT_UNLOCKED` | |
+| `action` | ENUM: `BOOKING_CREATED`, `BOOKING_CANCELLED`, `BOOKING_CANCELLED_BY_SALON`, `BOOKING_NO_SHOW`, `BOOKING_NO_SHOW_REVERTED` (migracja 013), `REMINDER_SENT`, `CUSTOMER_CREATED`, `SLOT_LOCKED`, `SLOT_UNLOCKED` | |
 | `details` | JSONB | Dane kontekstowe (np. `booking_id`, `reason`) |
 | `created_at` | TIMESTAMPTZ | |
 

@@ -5,6 +5,7 @@
 
 import { supabaseAdmin } from '../lib/supabase.js';
 import { cleanupExpiredLocks } from './slot.service.js';
+import { markCompletedBookings } from './booking.service.js';
 import { sendReminder } from './bot-messenger.service.js';
 import { generateSlotsFromTemplates } from './schedule-template.service.js';
 import { processWaitlist } from './waitlist.service.js';
@@ -17,6 +18,7 @@ export async function runScheduledTasks(): Promise<{
   locksCleanedUp: number;
   remindersSent: number;
   slotsGenerated: number;
+  bookingsCompleted: number;
   waitlist: { notified: number; warned: number; expired: number };
   errors: string[];
 }> {
@@ -24,12 +26,23 @@ export async function runScheduledTasks(): Promise<{
   let locksCleanedUp = 0;
   let remindersSent = 0;
   let slotsGenerated = 0;
+  let bookingsCompleted = 0;
   let waitlist = { notified: 0, warned: 0, expired: 0 };
 
   try {
     // 1. Clean up expired locks
     locksCleanedUp = await cleanupExpiredLocks();
     console.log(`Cleaned up ${locksCleanedUp} expired locks`);
+
+    // 1a. Bookings whose slot has ended become COMPLETED
+    try {
+      bookingsCompleted = await markCompletedBookings();
+      console.log(`Marked ${bookingsCompleted} bookings as completed`);
+    } catch (completeError) {
+      // Must not block reminders and the other tasks below
+      errors.push(completeError instanceof Error ? completeError.message : 'Unknown error');
+      console.error('Failed to mark bookings as completed:', completeError);
+    }
 
     // 1b. Purge old webhook idempotency records (keep 2 days)
     await supabaseAdmin
@@ -65,7 +78,7 @@ export async function runScheduledTasks(): Promise<{
     console.error('Scheduler error:', error);
   }
 
-  return { locksCleanedUp, remindersSent, slotsGenerated, waitlist, errors };
+  return { locksCleanedUp, remindersSent, slotsGenerated, bookingsCompleted, waitlist, errors };
 }
 
 /**

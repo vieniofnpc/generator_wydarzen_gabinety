@@ -31,12 +31,21 @@ import {
   IconClock,
   IconUser,
   IconScissors,
+  IconUserOff,
+  IconArrowBackUp,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import dayjs from 'dayjs';
 import 'dayjs/locale/pl';
 
 dayjs.locale('pl');
+
+// Colour and label per booking status (cancelled bookings are not shown in the calendar)
+const STATUS_STYLE: Record<string, { color: string; label: string }> = {
+  CONFIRMED: { color: 'green', label: 'Potwierdzona' },
+  COMPLETED: { color: 'teal', label: 'Odbyta' },
+  NO_SHOW: { color: 'orange', label: 'Nie stawiła się' },
+};
 
 const WEEK_DAYS = ['Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob', 'Nd'];
 
@@ -73,7 +82,11 @@ export default function CalendarPage() {
   const { data, isLoading } = useQuery({
     queryKey: ['bookings-calendar', dateFrom, dateTo],
     queryFn: () =>
-      apiClient.getBookings({ status: 'CONFIRMED', date_from: dateFrom, date_to: dateTo }),
+      apiClient.getBookings({
+        status: 'CONFIRMED,COMPLETED,NO_SHOW',
+        date_from: dateFrom,
+        date_to: dateTo,
+      }),
   });
 
   // Group bookings by YYYY-MM-DD
@@ -102,6 +115,30 @@ export default function CalendarPage() {
       notifications.show({
         title: 'Błąd',
         message: err instanceof Error ? err.message : 'Nie udało się odwołać wizyty',
+        color: 'red',
+      });
+    },
+  });
+
+  const statusChangeMutation = useMutation({
+    mutationFn: ({ id, revert }: { id: string; revert: boolean }) =>
+      revert ? apiClient.revertBookingNoShow(id) : apiClient.markBookingNoShow(id),
+    onSuccess: (_data, { revert }) => {
+      queryClient.invalidateQueries({ queryKey: ['bookings-calendar'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      notifications.show({
+        title: 'Sukces',
+        message: revert ? 'Wizyta wróciła do statusu „Odbyta”' : 'Oznaczono: klientka się nie stawiła',
+        color: revert ? 'green' : 'orange',
+      });
+      closeModal();
+      setSelectedBooking(null);
+    },
+    onError: (err) => {
+      notifications.show({
+        title: 'Błąd',
+        message: err instanceof Error ? err.message : 'Nie udało się zmienić statusu wizyty',
         color: 'red',
       });
     },
@@ -223,13 +260,15 @@ export default function CalendarPage() {
                     <Skeleton height={18} radius="sm" />
                   ) : (
                     <Stack gap={2}>
-                      {dayBookings.slice(0, 3).map((booking) => (
+                      {dayBookings.slice(0, 3).map((booking) => {
+                        const tone = STATUS_STYLE[booking.status]?.color ?? 'green';
+                        return (
                         <Box
                           key={booking.id}
                           onClick={() => handleBookingClick(booking)}
                           style={{
-                            backgroundColor: 'var(--mantine-color-green-light)',
-                            borderLeft: '3px solid var(--mantine-color-green-6)',
+                            backgroundColor: `var(--mantine-color-${tone}-light)`,
+                            borderLeft: `3px solid var(--mantine-color-${tone}-6)`,
                             borderRadius: '0 4px 4px 0',
                             padding: '2px 5px',
                             cursor: 'pointer',
@@ -241,7 +280,7 @@ export default function CalendarPage() {
                           <Text
                             component="span"
                             fw={600}
-                            c="green.7"
+                            c={`${tone}.7`}
                             style={{ fontSize: 11 }}
                           >
                             {dayjs(booking.slot.start_time).format('HH:mm')}
@@ -249,7 +288,7 @@ export default function CalendarPage() {
                           {booking.slot.staff?.name && (
                             <Text
                               component="span"
-                              c="green.7"
+                              c={`${tone}.7`}
                               style={{ fontSize: 11 }}
                             >
                               {booking.slot.staff.name.split(' ')[0]} —{' '}
@@ -257,13 +296,14 @@ export default function CalendarPage() {
                           )}
                           <Text
                             component="span"
-                            c="green.8"
+                            c={`${tone}.8`}
                             style={{ fontSize: 11 }}
                           >
                             {booking.customer.first_name}
                           </Text>
                         </Box>
-                      ))}
+                        );
+                      })}
                       {dayBookings.length > 3 && (
                         <Text
                           size="xs"
@@ -294,6 +334,32 @@ export default function CalendarPage() {
             />
             <Text size="xs" c="dimmed">
               Potwierdzona wizyta
+            </Text>
+          </Group>
+          <Group gap={6}>
+            <Box
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: 2,
+                backgroundColor: 'var(--mantine-color-teal-6)',
+              }}
+            />
+            <Text size="xs" c="dimmed">
+              Odbyta
+            </Text>
+          </Group>
+          <Group gap={6}>
+            <Box
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: 2,
+                backgroundColor: 'var(--mantine-color-orange-6)',
+              }}
+            />
+            <Text size="xs" c="dimmed">
+              Nie stawiła się
             </Text>
           </Group>
           <Group gap={6}>
@@ -353,44 +419,85 @@ export default function CalendarPage() {
                   <IconUser size={16} />
                   <Text size="sm">{selectedBooking.slot.staff?.name ?? 'Bez przypisania'}</Text>
                 </Group>
-                <Badge color="green" variant="light" w="fit-content">
-                  Potwierdzona
-                </Badge>
+                <Group gap="xs">
+                  <Badge
+                    color={STATUS_STYLE[selectedBooking.status]?.color ?? 'green'}
+                    variant="light"
+                    w="fit-content"
+                  >
+                    {STATUS_STYLE[selectedBooking.status]?.label ?? selectedBooking.status}
+                  </Badge>
+                  {selectedBooking.customer_no_shows > 0 && (
+                    <Badge color="orange" variant="outline" size="sm">
+                      nieobecności klientki: {selectedBooking.customer_no_shows}
+                    </Badge>
+                  )}
+                </Group>
               </Stack>
             </Paper>
 
-            <Textarea
-              label="Powód odwołania (opcjonalnie)"
-              placeholder="Np. Choroba, zmiana grafiku..."
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              minRows={2}
-            />
+            {/* Cancelling only makes sense for a booking that has not been held yet */}
+            {selectedBooking.status === 'CONFIRMED' && (
+              <>
+                <Textarea
+                  label="Powód odwołania (opcjonalnie)"
+                  placeholder="Np. Choroba, zmiana grafiku..."
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  minRows={2}
+                />
 
-            <Checkbox
-              label="Powiadom klientkę przez Messenger"
-              checked={notifyCustomer}
-              onChange={(e) => setNotifyCustomer(e.target.checked)}
-            />
+                <Checkbox
+                  label="Powiadom klientkę przez Messenger"
+                  checked={notifyCustomer}
+                  onChange={(e) => setNotifyCustomer(e.target.checked)}
+                />
+              </>
+            )}
 
             <Group justify="flex-end" mt="xs">
               <Button variant="subtle" onClick={closeModal}>
                 Zamknij
               </Button>
-              <Button
-                color="red"
-                leftSection={<IconX size={16} />}
-                loading={cancelMutation.isPending}
-                onClick={() =>
-                  cancelMutation.mutate({
-                    id: selectedBooking.id,
-                    notify: notifyCustomer,
-                    reason: cancelReason || undefined,
-                  })
-                }
-              >
-                Odwołaj wizytę
-              </Button>
+              {selectedBooking.status === 'NO_SHOW' && (
+                <Button
+                  color="green"
+                  variant="light"
+                  leftSection={<IconArrowBackUp size={16} />}
+                  loading={statusChangeMutation.isPending}
+                  onClick={() => statusChangeMutation.mutate({ id: selectedBooking.id, revert: true })}
+                >
+                  Jednak się odbyła
+                </Button>
+              )}
+              {(selectedBooking.status === 'CONFIRMED' || selectedBooking.status === 'COMPLETED') &&
+                dayjs(selectedBooking.slot.start_time).isBefore(dayjs()) && (
+                  <Button
+                    color="orange"
+                    variant="light"
+                    leftSection={<IconUserOff size={16} />}
+                    loading={statusChangeMutation.isPending}
+                    onClick={() => statusChangeMutation.mutate({ id: selectedBooking.id, revert: false })}
+                  >
+                    Nie stawiła się
+                  </Button>
+                )}
+              {selectedBooking.status === 'CONFIRMED' && (
+                <Button
+                  color="red"
+                  leftSection={<IconX size={16} />}
+                  loading={cancelMutation.isPending}
+                  onClick={() =>
+                    cancelMutation.mutate({
+                      id: selectedBooking.id,
+                      notify: notifyCustomer,
+                      reason: cancelReason || undefined,
+                    })
+                  }
+                >
+                  Odwołaj wizytę
+                </Button>
+              )}
             </Group>
           </Stack>
         )}

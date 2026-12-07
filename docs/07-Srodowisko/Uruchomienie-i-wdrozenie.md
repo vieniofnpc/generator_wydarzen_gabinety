@@ -43,6 +43,10 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 10. `010_schedule_template_horizon_weeks.sql` — `schedule_templates.horizon_weeks` (własny horyzont generowania szablonu).
 11. `011_schedule_template_end_date.sql` — `schedule_templates.end_date` (opcjonalna data końcowa szablonu).
 12. `012_service_buffer_min.sql` — `services.buffer_min` (przerwa po zabiegu).
+13. `013_booking_completed_no_show_status.sql` — wartości `COMPLETED` i `NO_SHOW` w enumie `booking_status` oraz `BOOKING_NO_SHOW` / `BOOKING_NO_SHOW_REVERTED` w `activity_action` (osobna migracja z tego samego powodu co 006).
+14. `014_backfill_completed_bookings.sql` — jednorazowo przestawia odbyte rezerwacje (`CONFIRMED` z zakończonym terminem) na `COMPLETED`.
+
+> **Kolejność wdrożenia:** migracje 013–014 trzeba zastosować **przed** wdrożeniem kodu API z tej zmiany — zapytania o status `COMPLETED` / `NO_SHOW` na bazie bez nowych wartości enuma kończą się błędem.
 
 Szczegóły schematu: [[Schemat-bazy-danych]].
 
