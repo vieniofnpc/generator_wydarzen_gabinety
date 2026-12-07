@@ -40,6 +40,9 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 7. `007_add_schedule_templates.sql` — cykliczne szablony grafiku i wyjątki (urlopy/dni wolne).
 8. `008_serverless_hardening.sql` — RLS na `post_templates`, `search_path` funkcji, tabela `processed_webhook_events` (idempotencja webhooka współdzielona między instancjami serverless), kolumna `customer_state.slot_offset` (paginacja slotów zamiast stanu w pamięci).
 9. `009_waitlist_and_tenant_phone.sql` — `tenants.phone` (telefon salonu pokazywany przez bota), `customers.last_message_at` (okno 24h Messengera), tabela `waitlist_entries` (zapisy „Powiadom mnie o wolnych terminach”).
+10. `010_schedule_template_horizon_weeks.sql` — `schedule_templates.horizon_weeks` (własny horyzont generowania szablonu).
+11. `011_schedule_template_end_date.sql` — `schedule_templates.end_date` (opcjonalna data końcowa szablonu).
+12. `012_service_buffer_min.sql` — `services.buffer_min` (przerwa po zabiegu).
 
 Szczegóły schematu: [[Schemat-bazy-danych]].
 
