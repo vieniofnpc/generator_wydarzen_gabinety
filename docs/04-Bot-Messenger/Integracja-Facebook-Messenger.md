@@ -42,10 +42,12 @@ Standardowy handshake Facebooka: porównanie `hub.verify_token` z `FB_VERIFY_TOK
 
 ## Wysyłka wiadomości (Send API)
 
-`lib/facebook.ts::sendMessage(pageAccessToken, psid, message, isReminder?)`:
+`lib/facebook.ts::sendMessage(pageAccessToken, psid, message, messagingType = 'RESPONSE')`:
 
-- Standardowe odpowiedzi: `messaging_type: 'RESPONSE'` (dozwolone w oknie 24h od ostatniej wiadomości klientki).
-- Przypomnienia/powiadomienia salonu: `messaging_type: 'MESSAGE_TAG'` z tagiem `CONFIRMED_EVENT_UPDATE` (`FB_MESSAGE_TAG_REMINDER`) — pozwala wysyłać wiadomości **poza standardowym oknem 24h**, zgodnie z polityką Messenger Platform dla wiadomości transakcyjnych/przypomnień o wydarzeniach.
+- Odpowiedzi na działanie klientki: `messaging_type: 'RESPONSE'`.
+- Wiadomości proaktywne (przypomnienia, odwołania, lista oczekujących) **w oknie 24 h** od ostatniej wiadomości klientki: `messaging_type: 'UPDATE'`. Okno liczone z `customers.last_message_at`, z 30 min zapasem (`isInsideStandardWindow`).
+- Wiadomości proaktywne **poza oknem**: szablon Utility (`sendUtilityMessage`, `messaging_type: 'UTILITY'`). Szablony `slotbot_reminder_pl` i `slotbot_cancellation_pl` są tworzone automatycznie przy pierwszej wysyłce (`ensureUtilityTemplate`), co wymaga uprawnienia `page_utility_messaging` — po jego dodaniu stronę FB trzeba odłączyć i połączyć ponownie w ustawieniach.
+- Tagi wiadomości (np. `CONFIRMED_EVENT_UPDATE`) nie są używane: Meta odrzuca je od 2026-04-27. Lista oczekujących działa tylko w oknie 24 h (ostrzeżenie po 23 h).
 
 Typy wiadomości obsługiwane przez `MessageContent` (`packages/shared/src/types/messenger.ts`): zwykły tekst, tekst z quick repliami (max 13, tytuł max 20 znaków — `MAX_QUICK_REPLIES`, `MAX_QUICK_REPLY_TITLE_LENGTH`), generic template (karty z przyciskami `web_url` / `postback`).
 
@@ -58,11 +60,16 @@ Format payloadów postbacków/quick reply (`BotPayload`, `parsePayload` w `packa
 | `GET_STARTED` | Pierwszy kontakt / kliknięcie przycisku startowego |
 | `BOOK_START` | Rozpoczęcie rezerwacji |
 | `SERVICE_<id>` | Wybór zabiegu |
-| `SLOT_<id>` | Wybór terminu |
+| `STAFF_<id>` / `STAFF_ANY` | Wybór pracownicy / „Nie mam preferencji” |
+| `DAYS_<n>` | Wybór dnia, strona od pozycji `n` (`DAYS_0` = pierwsza) |
+| `DATE_<YYYY-MM-DD>` / `DATE_<YYYY-MM-DD>_<n>` | Wybór godziny w danym dniu, opcjonalnie strona od pozycji `n` |
+| `SLOT_<id>` | Wybór terminu (godziny) |
+| `BOOK_DONE` | „To wszystko” po potwierdzeniu wizyty |
+| `WAITLIST_JOIN_<id>` | Zapis na listę oczekujących (`id` zabiegu lub `ANY`) |
 | `CONFIRM_BOOKING` | Potwierdzenie rezerwacji (ścieżka zapasowa) |
 | `BOOK_MANAGE` | Przejście do "moje wizyty" |
 | `CANCEL_BOOKING_<id>` | Anulowanie konkretnej rezerwacji |
-| `MORE_SLOTS` | Kolejna strona terminów |
+| `MORE_SLOTS` | Przestarzały przycisk starej listy terminów; obsługiwany jak `DAYS_0` |
 | `BACK_TO_MENU` | Powrót do menu głównego |
 
 ## Profil Messengera dla strony

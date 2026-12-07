@@ -28,6 +28,8 @@ tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
 
 > **Cykliczne szablony grafiku (migracja 007, 2026-08-03):** dodano `schedule_templates` (cykliczna reguła tygodniowa: usługa + pracownik + dzień tygodnia + godziny) i `schedule_exceptions` (wyjątki — urlop/dzień wolny, per pracownik lub cały salon). System auto-generuje sloty na rolling horizon (konfigurowalny w `tenants.settings.scheduling`, patrz niżej) reużywając logiki `slot.service.ts::createSlotsBulk`. Szczegóły: [[Warstwa-serwisow-i-middleware]].
 
+> **Przerwa po zabiegu i zasięg szablonów (migracje 010–012, 2026-12-05):** `services.buffer_min` (przerwa po zabiegu, w minutach), `schedule_templates.horizon_weeks` (własny horyzont generowania szablonu) i `schedule_templates.end_date` (stały koniec generowania). Przerwa i kolizje terminów liczone są per pracownica — patrz [[Warstwa-serwisow-i-middleware]].
+
 ## Tabele
 
 ### `tenants` (salony)
@@ -86,6 +88,7 @@ Struktura `settings` (typ `TenantSettings`):
 | `tenant_id` | UUID FK → tenants | |
 | `name` | VARCHAR(100) | |
 | `duration_min` | INTEGER, CHECK 0 < x ≤ 480 | Czas trwania zabiegu |
+| `buffer_min` | SMALLINT NOT NULL default 0, CHECK 0–240 | Przerwa po zabiegu (migracja 012): tyle minut pracownica nie przyjmie kolejnej wizyty. Wlicza się w kolizje terminów |
 | `price` | DECIMAL(10,2), CHECK ≥ 0 | Cena (opcjonalna) |
 | `show_price` | BOOLEAN default true | Czy pokazywać cenę klientce |
 | `active` | BOOLEAN default true | Soft-delete: `false` = usunięty (widoczny w koszu) |
@@ -173,6 +176,8 @@ Używane też do **deduplikacji przypomnień** (sprawdzenie czy `REMINDER_SENT` 
 | `day_of_week` | SMALLINT, CHECK 0–6 | 0 = niedziela … 6 = sobota (`Date.getDay()`) |
 | `start_time`, `end_time` | TIME, CHECK `end_time > start_time` | Godziny pracy w danym dniu tygodnia |
 | `interval_min` | SMALLINT, nullable | `NULL` = domyślnie `duration_min` usługi |
+| `horizon_weeks` | SMALLINT, nullable, CHECK 1–26 | Ruchomy horyzont generowania tego szablonu (migracja 010); `NULL` = `scheduling.generationHorizonWeeks` salonu |
+| `end_date` | DATE, nullable | Ostatni dzień generowania włącznie (migracja 011); `NULL` = bez końca, szablon generuje w ruchomym horyzoncie |
 | `active` | BOOLEAN default true | Soft-delete: `false` = zatrzymuje przyszłe generowanie, nie kasuje już wygenerowanych slotów |
 | `deleted_at` | TIMESTAMPTZ, nullable | Trwałe usunięcie |
 | `created_at` | TIMESTAMPTZ | |

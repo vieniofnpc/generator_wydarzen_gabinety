@@ -62,13 +62,16 @@ Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrze�
 
 `proceedToSlotSelection(serviceId, staffId)` (współdzielona z "cichą" ścieżką pomijania w kroku 3):
 1. Reset paginacji slotów dla tego `psid`.
-2. `getAvailableSlots(tenantId, serviceId, staffId, limit=6)` — sloty `FREE`, w horyzoncie 30 dni. Gdy `staffId` jest `null`, **brak filtra po pracowniku** — zwracany jest najwcześniejszy wolny slot niezależnie od tego, kto go wykonuje (implementacja "braku preferencji" nie wymaga dodatkowej logiki rankingu, bo wynik jest już sortowany po `start_time`).
-3. Wysyła listę terminów (numerowana, quick reply na numer 1–6, payload `SLOT_<id>`), z przyciskiem "więcej →" (`MORE_SLOTS`) jeśli jest ≥6 wyników.
-4. Przejście → `SELECT_SLOT` z zapisanymi `selected_service_id` i `selected_staff_id`.
+2. `getAvailableDays` — grupuje wolne sloty (`getAvailableSlots`, horyzont 30 dni) po dniu kalendarzowym w `Europe/Warsaw`. Gdy `staffId` jest `null`, **brak filtra po pracowniku** — brane są sloty wszystkich kwalifikowanych pracownic. Sloty kolidujące z rezerwacją lub przerwą po zabiegu są już odfiltrowane (patrz [[Warstwa-serwisow-i-middleware]]).
+3. Wysyła wybór dnia (`sendDaySelection`): lista z liczbą terminów na dzień i quick replies `DATE_<YYYY-MM-DD>`. Bez wolnych terminów bot proponuje listę oczekujących.
+4. Przejście → `SELECT_SLOT` z zapisanymi `selected_service_id` i `selected_staff_id` (kolejne kroki — dzień i godzina — nie zmieniają stanu).
 
-### 4. Paginacja terminów (`MORE_SLOTS`)
+### 4. Wybór dnia i godziny (`DAYS_<n>`, `DATE_<dzień>`)
 
-`handleMoreSlots` — zwiększa offset o 5 (przechowywany w pamięci procesu, `Map<psid, offset>`), pobiera kolejną stronę slotów **dla zapamiętanej pary `selected_service_id`/`selected_staff_id`**. **Nie zmienia stanu.**
+Rezerwacja terminu to dwa kroki na przyciskach, bez nowego stanu w bazie:
+- **Dzień** (`DAYS_<n>`, `handleDays`) — po `DAYS_PER_PAGE` = 10 dni na stronę, przyciski „Późniejsze dni →” / „← Wcześniejsze” przesuwają offset `n`. Dane z zapamiętanej pary `selected_service_id`/`selected_staff_id`.
+- **Godzina** (`DATE_<YYYY-MM-DD>` lub `DATE_<YYYY-MM-DD>_<n>`, `handleDate`) — godziny wybranego dnia, po `HOURS_PER_PAGE` = 10 na stronę, każda z payloadem `SLOT_<id>`; przycisk „📅 Inny dzień” wraca do `DAYS_0`. Gdy dzień zdążył się zapełnić, bot wraca do wyboru dnia. Duplikaty godzin przy braku preferencji pracownicy są scalane (`uniqueByStart`).
+- Stary przycisk `MORE_SLOTS` jest obsługiwany jak `DAYS_0`.
 
 ### 5. Wybór terminu (`SLOT_<id>`)
 
@@ -81,7 +84,8 @@ Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrze�
 1. Pobiera/waliduje klientkę.
 2. `createBooking` — atomowo potwierdza slot (`LOCKED→CONFIRMED`) i tworzy rekord `booking`. Błąd → `sendSlotTaken`.
 3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
-4. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
+4. Pod potwierdzeniem bot pyta o kolejny zabieg: „💅 Kolejny zabieg” (`BOOK_START`) lub „👌 To wszystko” (`BOOK_DONE` → pożegnanie z przyciskami „Moje wizyty” i „Menu”). Limit `MAX_ACTIVE_BOOKINGS` nadal obowiązuje.
+5. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
 
 Istnieje też publiczny payload `CONFIRM_BOOKING` (`handleConfirmBooking`) używający `selected_slot_id` z zapisanego stanu — zapasowa ścieżka na wypadek osobnego ekranu potwierdzenia.
 

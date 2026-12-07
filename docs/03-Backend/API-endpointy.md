@@ -41,7 +41,7 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 |---|---|---|
 | GET | `/?filter=active\|deleted\|all` | Lista zabiegów (domyślnie `all`; obsługuje też legacy `?active_only=true`). |
 | GET | `/:id` | Pojedynczy zabieg. |
-| POST | `/` | Utworzenie zabiegu (`name`, `duration_min` 5–480, `price?`, `show_price?`). |
+| POST | `/` | Utworzenie zabiegu (`name`, `duration_min` 5–480, `buffer_min?` 0–240 — przerwa po zabiegu, `price?`, `show_price?`). |
 | PATCH | `/:id` | Aktualizacja zabiegu. |
 | DELETE | `/:id` | Soft-delete (`active = false`). Blokowane, jeśli istnieją przyszłe potwierdzone rezerwacje (`HAS_BOOKINGS`). |
 | POST | `/:id/restore` | Przywrócenie soft-deleted zabiegu. |
@@ -55,7 +55,7 @@ Dodane wraz z funkcją multi-pracownik (migracja 005, 2026-07-20).
 |---|---|---|
 | GET | `/?filter=active\|deleted\|all&service_id` | Lista pracownic (domyślnie `all`); `service_id` filtruje do pracownic przypisanych do danej usługi (`staff_services`). |
 | GET | `/:id` | Pojedyncza pracownica. |
-| POST | `/` | Utworzenie pracownicy (`name`). |
+| POST | `/` | Utworzenie pracownicy (`name`, `service_ids?` — zabiegi przypisane od razu; nieznane id → `SERVICE_NOT_FOUND`). Lista (`GET /`) zwraca przy pracownicach także przypisane zabiegi. |
 | PATCH | `/:id` | Aktualizacja (`name?`, `active?`). |
 | DELETE | `/:id` | Soft-delete (`active = false`). Blokowane, jeśli istnieją przyszłe potwierdzone rezerwacje przypisane do tej pracownicy (`HAS_BOOKINGS`). |
 | POST | `/:id/restore` | Przywrócenie soft-deleted pracownicy. |
@@ -67,7 +67,7 @@ Dodane wraz z funkcją multi-pracownik (migracja 005, 2026-07-20).
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/?service_id&staff_id&date_from&date_to&status` | Lista terminów z filtrami, z dołączonym zabiegiem i pracownicą. |
+| GET | `/?service_id&staff_id&date_from&date_to&status` | Lista terminów z filtrami, z dołączonym zabiegiem i pracownicą. Wolne terminy kolidujące z rezerwacją tej samej pracownicy (razem z przerwą po zabiegu) mają `blocked: true` — panel oznacza je jako „Zasłonięty”, klientki ich nie widzą. |
 | GET | `/:id` | Pojedynczy termin. |
 | POST | `/` | Utworzenie pojedynczego slotu. Wymaga `staff_id` (walidowane jako przypisana do `service_id` przez `staff_services` — inaczej `STAFF_NOT_QUALIFIED`). |
 | POST | `/bulk` | Masowe tworzenie slotów: `service_id`, `staff_id` (wymagany, walidowany jak wyżej), `date` (YYYY-MM-DD), `start_time`/`end_time` (HH:MM), `interval_min?`. Generuje sloty co `interval_min` (domyślnie = czas trwania zabiegu). |
@@ -81,8 +81,8 @@ Dodane wraz z funkcją cyklicznych szablonów grafiku (migracja 007, 2026-08-03)
 |---|---|---|
 | GET | `/?filter=active\|deleted\|all&service_id&staff_id` | Lista szablonów (domyślnie `all`), z dołączoną nazwą usługi i pracownicy. |
 | GET | `/:id` | Pojedynczy szablon. |
-| POST | `/` | Utworzenie szablonu (`service_id`, `staff_id`, `day_of_week` 0–6, `start_time`/`end_time` HH:MM, `interval_min?`). Waliduje usługę i kwalifikację pracownicy (`STAFF_NOT_QUALIFIED`) jak `/slots/bulk`. **Od razu synchronicznie generuje sloty** dla bieżącego horyzontu i zwraca `generated: N`. |
-| PATCH | `/:id` | Aktualizacja; ponownie generuje sloty dla horyzontu (jeśli szablon jest aktywny), zwraca `generated: N`. |
+| POST | `/` | Utworzenie szablonu (`service_id`, `staff_id`, `days_of_week` — tablica 1–7 dni (0–6), dla każdego dnia powstaje osobny szablon; `start_time`/`end_time` HH:MM, `interval_min?`, `horizon_weeks?` 1–26, `end_date?` YYYY-MM-DD). Waliduje usługę i kwalifikację pracownicy (`STAFF_NOT_QUALIFIED`) jak `/slots/bulk`. **Od razu synchronicznie generuje sloty** i zwraca `template` (pierwszy), `templates` (wszystkie) oraz `generated: N`. |
+| PATCH | `/:id` | Aktualizacja (m.in. `horizon_weeks`, `end_date`; `null` czyści); ponownie generuje sloty dla horyzontu (jeśli szablon jest aktywny), zwraca `generated: N`. |
 | DELETE | `/:id` | Soft-delete (`active = false`) — zatrzymuje przyszłe generowanie, **nie kasuje** już wygenerowanych slotów. |
 | POST | `/:id/restore` | Przywrócenie soft-deleted szablonu. |
 | DELETE | `/:id/permanent` | Trwałe usunięcie, wymaga wcześniejszego soft-delete. |
@@ -105,7 +105,7 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 | GET | `/today` | Rezerwacje na dziś. |
 | GET | `/stats` | Statystyki (dzień/tydzień/miesiąc: liczba rezerwacji, zrealizowane, anulowane). |
 | GET | `/:id` | Pojedyncza rezerwacja. |
-| POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger z tagiem `MESSAGE_TAG`. |
+| POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger: w oknie 24 h wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]). Pole `customer_notified` jest `true` tylko, gdy wiadomość faktycznie wyszła. |
 
 ## `/api/v1/dashboard` (wymaga auth)
 
