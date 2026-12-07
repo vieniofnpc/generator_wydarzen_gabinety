@@ -217,6 +217,8 @@ export interface ActivityLog {
 export interface SlotWithService extends Slot {
   service: Service;
   staff?: Staff | null;
+  /** FREE slot that collides with another booking of the same staff member (incl. break); set by the slots API */
+  blocked?: boolean;
 }
 
 export interface BookingWithDetails extends Booking {
