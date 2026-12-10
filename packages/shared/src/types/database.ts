@@ -30,6 +30,7 @@ export type ActivityAction =
   | 'BOOKING_CANCELLED_BY_SALON'
   | 'BOOKING_NO_SHOW'
   | 'BOOKING_NO_SHOW_REVERTED'
+  | 'BOOKING_RESCHEDULED'
   | 'REMINDER_SENT'
   | 'CUSTOMER_CREATED'
   | 'SLOT_LOCKED'
@@ -200,6 +201,7 @@ export interface CustomerStateRecord {
   selected_service_id: string | null;
   selected_staff_id: string | null;
   selected_slot_id: string | null;
+  reschedule_booking_id?: string | null; // booking being moved ("Zmień termin")
   slot_offset?: number; // pagination offset for slot list
   updated_at: string;
 }

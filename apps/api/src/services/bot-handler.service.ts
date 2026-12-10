@@ -9,7 +9,14 @@ import type { Tenant } from '@slotbot/shared';
 import { getTenantByPageId } from './tenant.service.js';
 import { getServices } from './service.service.js';
 import { getQualifiedStaffForService } from './staff.service.js';
-import { getAvailableSlots, lockSlot, unlockSlot, getSlot } from './slot.service.js';
+import {
+  getAvailableSlots,
+  getAvailableDays,
+  uniqueByStart,
+  lockSlot,
+  unlockSlot,
+  getSlot,
+} from './slot.service.js';
 import { getCustomerByPsid, upsertCustomer } from './customer.service.js';
 import {
   createBooking,
@@ -17,6 +24,7 @@ import {
   getCustomerBookings,
   countActiveBookings,
   getBooking,
+  rescheduleBooking,
 } from './booking.service.js';
 import {
   getOrCreateState,
@@ -24,6 +32,8 @@ import {
   resetState,
   clearState,
   setSlotOffset,
+  setSlotSelection,
+  clearRescheduleBooking,
 } from './bot-state.service.js';
 import { joinWaitlist, touchCustomerWindow } from './waitlist.service.js';
 import * as messenger from './bot-messenger.service.js';
@@ -129,6 +139,14 @@ async function handlePayload(
       await handleManageBookings(tenant, accessToken, psid);
       break;
 
+    case 'MANAGE_BOOKING':
+      await handleManageBooking(tenant, accessToken, psid, parsed.id!);
+      break;
+
+    case 'RESCHEDULE':
+      await handleRescheduleStart(tenant, accessToken, psid, parsed.id!);
+      break;
+
     case 'CANCEL_BOOKING':
       await handleCancelBooking(tenant, accessToken, psid, parsed.id!);
       break;
@@ -216,7 +234,8 @@ async function handleBookStart(
   );
 
   // Transition to SELECT_SERVICE state
-  await transitionState(tenant.id, psid, 'SELECT_SERVICE');
+  // A fresh booking: forget any reschedule that was left half-way
+  await transitionState(tenant.id, psid, 'SELECT_SERVICE', { rescheduleBookingId: null });
   await setSlotOffset(tenant.id, psid, 0);
 }
 
@@ -334,6 +353,12 @@ async function handleSlotSelection(
   psid: string,
   slotId: string
 ): Promise<void> {
+  const state = await getOrCreateState(tenant.id, psid);
+  if (state.reschedule_booking_id) {
+    await handleRescheduleSlot(tenant, accessToken, psid, state.reschedule_booking_id, slotId);
+    return;
+  }
+
   // Try to lock the slot
   const lockedSlot = await lockSlot(tenant.id, slotId, psid);
 
@@ -421,6 +446,9 @@ async function handleManageBookings(
   accessToken: string,
   psid: string
 ): Promise<void> {
+  // Looking at the visit list ends any half-finished reschedule
+  await clearRescheduleBooking(tenant.id, psid);
+
   const customer = await getCustomerByPsid(tenant.id, psid);
 
   if (!customer) {
@@ -434,6 +462,122 @@ async function handleManageBookings(
 
   // Transition to MANAGE_MENU state
   await transitionState(tenant.id, psid, 'MANAGE_MENU');
+}
+
+/**
+ * Loads a booking of this customer that may still be changed (CONFIRMED, in the future).
+ * Returns null when it does not exist, is not hers, or is finished/cancelled.
+ */
+async function getChangeableBooking(tenant: Tenant, psid: string, bookingId: string) {
+  const customer = await getCustomerByPsid(tenant.id, psid);
+  const booking = await getBooking(tenant.id, bookingId);
+  if (
+    !customer ||
+    !booking ||
+    booking.customer_id !== customer.id ||
+    booking.status !== 'CONFIRMED' ||
+    new Date(booking.slot.start_time).getTime() <= Date.now()
+  ) {
+    return null;
+  }
+  return booking;
+}
+
+/**
+ * One booking picked from "Moje wizyty": offer change / cancel
+ */
+async function handleManageBooking(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  bookingId: string
+): Promise<void> {
+  const booking = await getChangeableBooking(tenant, psid, bookingId);
+  if (!booking) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+  await messenger.sendBookingOptions(accessToken, psid, booking);
+}
+
+/**
+ * "Zmień termin": same service and staff member, pick a new day and hour
+ */
+async function handleRescheduleStart(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  bookingId: string
+): Promise<void> {
+  const booking = await getChangeableBooking(tenant, psid, bookingId);
+  if (!booking) {
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  const serviceId = booking.slot.service_id;
+  const staffId = booking.slot.staff_id ?? null;
+
+  const days = await getAvailableDays(tenant.id, serviceId, staffId);
+  if (days.length === 0) {
+    await messenger.sendRescheduleNoSlots(accessToken, psid, booking, tenant.phone);
+    return;
+  }
+
+  await setSlotSelection(tenant.id, psid, serviceId, staffId, booking.id);
+  await messenger.sendDaySelection(accessToken, psid, days, 0, undefined, {
+    headline: messenger.rescheduleHeadline(booking),
+    backPayload: 'BOOK_MANAGE',
+  });
+}
+
+/**
+ * New slot chosen while rescheduling: lock it, move the booking, free the old slot
+ */
+async function handleRescheduleSlot(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  bookingId: string,
+  slotId: string
+): Promise<void> {
+  const retry = `RESCHEDULE_${bookingId}`;
+  const booking = await getChangeableBooking(tenant, psid, bookingId);
+  if (!booking) {
+    await clearState(tenant.id, psid);
+    await messenger.sendFallback(accessToken, psid);
+    return;
+  }
+
+  const lockedSlot = await lockSlot(tenant.id, slotId, psid);
+  if (!lockedSlot) {
+    await messenger.sendSlotTaken(accessToken, psid, retry);
+    return;
+  }
+
+  // Only another time for the same service (stale buttons must not switch the treatment)
+  if (lockedSlot.service_id !== booking.slot.service_id) {
+    await unlockSlot(tenant.id, slotId, psid);
+    await messenger.sendSlotTaken(accessToken, psid, retry);
+    return;
+  }
+
+  const previousStartTime = booking.slot.start_time;
+  try {
+    await rescheduleBooking(tenant.id, bookingId, slotId, psid);
+  } catch (error) {
+    console.error('Reschedule failed:', error);
+    await unlockSlot(tenant.id, slotId, psid);
+    await messenger.sendSlotTaken(accessToken, psid, retry);
+    return;
+  }
+
+  const updated = await getBooking(tenant.id, bookingId);
+  if (updated) {
+    await messenger.sendRescheduleConfirmation(accessToken, psid, updated, previousStartTime, tenant);
+  }
+  await clearState(tenant.id, psid);
+  await setSlotOffset(tenant.id, psid, 0);
 }
 
 /**
@@ -480,39 +624,6 @@ async function handleCancelBooking(
 }
 
 /**
- * "No preference" returns the same hour for every qualified staff member; show each
- * hour once (the first slot wins - results are ordered by start time).
- */
-function uniqueByStart<T extends { start_time: string }>(slots: T[]): T[] {
-  const seen = new Set<number>();
-  return slots.filter((s) => {
-    const t = new Date(s.start_time).getTime();
-    if (seen.has(t)) return false;
-    seen.add(t);
-    return true;
-  });
-}
-
-/**
- * Groups free slots (Warsaw time) by calendar day
- */
-async function getAvailableDays(
-  tenantId: string,
-  serviceId: string,
-  staffId: string | null
-): Promise<Array<{ date: string; count: number }>> {
-  const slots = uniqueByStart(await getAvailableSlots(tenantId, serviceId, staffId, 1000));
-  const counts = new Map<string, number>();
-  for (const slot of slots) {
-    const date = getZonedDateString(new Date(slot.start_time));
-    counts.set(date, (counts.get(date) ?? 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, count]) => ({ date, count }));
-}
-
-/**
  * Day picker (also used for "other day" / paging)
  */
 async function handleDays(
@@ -528,10 +639,15 @@ async function handleDays(
   }
 
   const days = await getAvailableDays(tenant.id, state.selected_service_id, state.selected_staff_id);
-  await messenger.sendDaySelection(accessToken, psid, days, Math.max(0, offset), {
-    serviceId: state.selected_service_id,
-    phone: tenant.phone,
-  });
+  await messenger.sendDaySelection(
+    accessToken,
+    psid,
+    days,
+    Math.max(0, offset),
+    { serviceId: state.selected_service_id, phone: tenant.phone },
+    // While rescheduling, "back" returns to the visit list instead of starting a new booking
+    state.reschedule_booking_id ? { backPayload: 'BOOK_MANAGE' } : {}
+  );
 }
 
 /**

@@ -150,6 +150,7 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `psid` + `tenant_id` | PK złożony | |
 | `state` | ENUM (patrz [[Maszyna-stanow-i-przeplyw-rezerwacji]]), od migracji 006 zawiera też `SELECT_STAFF` | |
 | `selected_service_id`, `selected_staff_id`, `selected_slot_id` | FK nullable, `ON DELETE SET NULL` | Wybory bieżące w trakcie rozmowy. `selected_staff_id = NULL` oznacza też "brak preferencji" (klientka wybrała "Nie mam preferencji") |
+| `reschedule_booking_id` | FK → `bookings`, nullable, `ON DELETE SET NULL` | Rezerwacja przenoszona przez klientkę („Zmień termin”, migracja 015). Gdy ustawiona, wybór godziny przenosi tę rezerwację zamiast tworzyć nową; czyszczona przy `BOOK_START`, `resetState`, `clearState` i wejściu w „Moje wizyty” |
 | `updated_at` | TIMESTAMPTZ, auto-aktualizowany triggerem | |
 
 ### `activity_log` (historia akcji)
@@ -159,7 +160,7 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `id` | UUID PK | |
 | `tenant_id` | UUID FK → tenants | |
 | `customer_id` | UUID FK → customers, `ON DELETE SET NULL` | |
-| `action` | ENUM: `BOOKING_CREATED`, `BOOKING_CANCELLED`, `BOOKING_CANCELLED_BY_SALON`, `BOOKING_NO_SHOW`, `BOOKING_NO_SHOW_REVERTED` (migracja 013), `REMINDER_SENT`, `CUSTOMER_CREATED`, `SLOT_LOCKED`, `SLOT_UNLOCKED` | |
+| `action` | ENUM: `BOOKING_CREATED`, `BOOKING_CANCELLED`, `BOOKING_CANCELLED_BY_SALON`, `BOOKING_NO_SHOW`, `BOOKING_NO_SHOW_REVERTED` (migracja 013), `BOOKING_RESCHEDULED` (migracja 015), `REMINDER_SENT`, `CUSTOMER_CREATED`, `SLOT_LOCKED`, `SLOT_UNLOCKED` | |
 | `details` | JSONB | Dane kontekstowe (np. `booking_id`, `reason`) |
 | `created_at` | TIMESTAMPTZ | |
 

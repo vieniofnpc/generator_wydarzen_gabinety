@@ -12,7 +12,7 @@
 | Wybór kolejnej funkcji | Czeka | Dejw | Polecana: prośba o opinię po wizycie (po `COMPLETED`, okno 24 h lub Utility). Alternatywa: zadatek, wymaga wyboru dostawcy płatności (Przelewy24, Stripe, BLIK). |
 | Powiadomienia Utility (przypomnienia, odwołania) | W toku | Dejw | Odwołaj wizytę z panelu >24 h po ostatniej wiadomości klientki i zobacz, czy dojdzie szablon `slotbot_cancellation_pl`; przy błędzie parametrów zmień `type: 'text'` w `sendUtilityMessage` (`apps/api/src/lib/facebook.ts`) i sprawdź `get_runtime_logs`. |
 | Lista oczekujących: test na żywo | Do zrobienia | Dejw | Zapisz się bez wolnych terminów, dodaj termin i sprawdź ostrzeżenie po 23 h i powiadomienie; nie testowano joinów PostgREST w `getWaitlist`. |
-| Panel Meta | Czeka | Dejw | Zweryfikuj e-mail kontaktowy aplikacji, dodaj App Domains `slotbot.pl`, zrotuj `FB_VERIFY_TOKEN` (był w czacie) i zaktualizuj w Vercel i Meta. |
+| Panel Meta | Na koniec developmentu | Dejw | Zweryfikuj e-mail kontaktowy aplikacji, dodaj App Domains `slotbot.pl`, zrotuj `FB_VERIFY_TOKEN` (był w czacie) i zaktualizuj w Vercel i Meta. |
 | Kalendarz WWW do rezerwacji | Czeka | Dejw | Zdecyduj, czy chcesz stronę z kalendarzem otwieraną z przycisku w bocie (bez Messenger Extensions SDK w UE klientka wraca do rozmowy sama). |
 
 ## Podjęte decyzje

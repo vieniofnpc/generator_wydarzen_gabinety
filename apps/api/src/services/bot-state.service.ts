@@ -79,6 +79,7 @@ export async function transitionState(
     selectedServiceId?: string | null;
     selectedStaffId?: string | null;
     selectedSlotId?: string | null;
+    rescheduleBookingId?: string | null;
   }
 ): Promise<CustomerStateRecord> {
   const current = await getOrCreateState(tenantId, psid);
@@ -109,6 +110,10 @@ export async function transitionState(
     updateData.selected_slot_id = data.selectedSlotId;
   }
 
+  if (data?.rescheduleBookingId !== undefined) {
+    updateData.reschedule_booking_id = data.rescheduleBookingId;
+  }
+
   const { data: updated, error } = await supabaseAdmin
     .from('customer_state')
     .update(updateData)
@@ -122,6 +127,46 @@ export async function transitionState(
   }
 
   return updated as CustomerStateRecord;
+}
+
+/**
+ * Puts the customer straight into slot selection for a service/staff, regardless of
+ * the current state. Used when WE start the conversation (e.g. waitlist notification),
+ * where a validated transition could be rejected and silently drop the selection.
+ */
+export async function setSlotSelection(
+  tenantId: string,
+  psid: string,
+  serviceId: string,
+  staffId: string | null,
+  rescheduleBookingId: string | null = null
+): Promise<void> {
+  await getOrCreateState(tenantId, psid);
+  await supabaseAdmin
+    .from('customer_state')
+    .update({
+      state: 'SELECT_SLOT' as CustomerState,
+      selected_service_id: serviceId,
+      selected_staff_id: staffId,
+      selected_slot_id: null,
+      reschedule_booking_id: rescheduleBookingId,
+      slot_offset: 0,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('tenant_id', tenantId)
+    .eq('psid', psid);
+}
+
+/**
+ * Leaves "Zmień termin" mode (a validated state transition may be rejected and
+ * would leave the reschedule marker behind)
+ */
+export async function clearRescheduleBooking(tenantId: string, psid: string): Promise<void> {
+  await supabaseAdmin
+    .from('customer_state')
+    .update({ reschedule_booking_id: null })
+    .eq('tenant_id', tenantId)
+    .eq('psid', psid);
 }
 
 /**
@@ -174,6 +219,7 @@ export async function resetState(
       selected_service_id: null,
       selected_staff_id: null,
       selected_slot_id: null,
+      reschedule_booking_id: null,
       updated_at: new Date().toISOString(),
     })
     .eq('tenant_id', tenantId)
@@ -199,6 +245,7 @@ export async function clearState(tenantId: string, psid: string): Promise<void> 
       selected_service_id: null,
       selected_staff_id: null,
       selected_slot_id: null,
+      reschedule_booking_id: null,
       updated_at: new Date().toISOString(),
     })
     .eq('tenant_id', tenantId)

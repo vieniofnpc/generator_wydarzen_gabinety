@@ -256,6 +256,71 @@ export async function cancelBooking(
 }
 
 /**
+ * Moves a CONFIRMED booking to another slot (customer's "Zmień termin").
+ * `newSlotId` must already be LOCKED by `psid` (same flow as a normal booking).
+ * The booking keeps its id and the customer never loses the old slot unless the
+ * new one was successfully taken.
+ */
+export async function rescheduleBooking(
+  tenantId: string,
+  bookingId: string,
+  newSlotId: string,
+  psid: string
+): Promise<Booking> {
+  const booking = await getBooking(tenantId, bookingId);
+  if (!booking) {
+    throw new Error('Booking not found');
+  }
+  if (booking.status !== 'CONFIRMED') {
+    throw new Error('Only confirmed bookings can be rescheduled');
+  }
+  if (new Date(booking.slot.start_time).getTime() <= Date.now()) {
+    throw new Error('Booking already started');
+  }
+  if (booking.slot_id === newSlotId) {
+    throw new Error('New slot equals the current one');
+  }
+
+  const confirmedSlot = await confirmSlot(tenantId, newSlotId, psid);
+  if (!confirmedSlot) {
+    throw new Error('Slot is no longer available');
+  }
+
+  // Guarded on status so a booking cancelled in the meantime is not revived
+  const { data, error } = await supabaseAdmin
+    .from('bookings')
+    .update({ slot_id: newSlotId })
+    .eq('tenant_id', tenantId)
+    .eq('id', bookingId)
+    .eq('status', 'CONFIRMED')
+    .select()
+    .single();
+
+  if (error || !data) {
+    await releaseSlot(tenantId, newSlotId);
+    throw new Error(`Failed to reschedule booking: ${error?.message ?? 'booking changed'}`);
+  }
+
+  await releaseSlot(tenantId, booking.slot_id);
+
+  // Reminders were sent for the old time; the new time needs its own
+  await supabaseAdmin
+    .from('activity_log')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('action', 'REMINDER_SENT')
+    .eq('details->>booking_id', bookingId);
+
+  await logActivity(tenantId, booking.customer_id, 'BOOKING_RESCHEDULED', {
+    booking_id: bookingId,
+    from_slot_id: booking.slot_id,
+    to_slot_id: newSlotId,
+  });
+
+  return data as Booking;
+}
+
+/**
  * Cancels a booking by salon (with notification)
  */
 export async function cancelBookingBySalon(

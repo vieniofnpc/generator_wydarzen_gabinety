@@ -68,6 +68,8 @@ Format payloadów postbacków/quick reply (`BotPayload`, `parsePayload` w `packa
 | `WAITLIST_JOIN_<id>` | Zapis na listę oczekujących (`id` zabiegu lub `ANY`) |
 | `CONFIRM_BOOKING` | Potwierdzenie rezerwacji (ścieżka zapasowa) |
 | `BOOK_MANAGE` | Przejście do "moje wizyty" |
+| `MANAGE_BOOKING_<id>` | Wybrana wizyta z listy „Moje wizyty”: menu zmiany terminu / odwołania |
+| `RESCHEDULE_<id>` | Zmiana terminu konkretnej rezerwacji (bez anulowania) |
 | `CANCEL_BOOKING_<id>` | Anulowanie konkretnej rezerwacji |
 | `MORE_SLOTS` | Przestarzały przycisk starej listy terminów; obsługiwany jak `DAYS_0` |
 | `BACK_TO_MENU` | Powrót do menu głównego |

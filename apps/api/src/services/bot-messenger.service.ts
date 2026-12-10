@@ -206,6 +206,13 @@ const WEEKDAY_FULL = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwarte
 export const DAYS_PER_PAGE = 10;
 export const HOURS_PER_PAGE = 10;
 
+/** Extras for the day/hour pickers: intro line, proactive (UPDATE) sending, custom "back" target */
+export interface PickerOptions {
+  headline?: string;
+  messagingType?: 'RESPONSE' | 'UPDATE';
+  backPayload?: string;
+}
+
 function dateStringParts(dateStr: string): { day: number; month: number; weekday: number } {
   // Noon avoids any DST edge when converting the plain date back to a weekday
   const parts = getZonedDateParts(new Date(`${dateStr}T12:00:00Z`), 'UTC');
@@ -238,7 +245,8 @@ export async function sendDaySelection(
   days: Array<{ date: string; count: number }>,
   offset: number,
   // When there are no slots: lets the customer join the waitlist for this service
-  noSlots?: { serviceId: string; phone: string | null }
+  noSlots?: { serviceId: string; phone: string | null },
+  opts: PickerOptions = {}
 ): Promise<void> {
   if (days.length === 0) {
     if (noSlots) {
@@ -274,12 +282,21 @@ export async function sendDaySelection(
       payload: `DAYS_${Math.max(0, offset - DAYS_PER_PAGE)}`,
     });
   }
-  quickReplies.push({ content_type: 'text', title: '◀️ Wróć', payload: 'BOOK_START' });
-
-  await sendMessage(accessToken, psid, {
-    text: `📅 Wybierz dzień:\n\n${page.map((d) => dayLine(d.date, d.count)).join('\n')}`,
-    quick_replies: quickReplies,
+  quickReplies.push({
+    content_type: 'text',
+    title: '◀️ Wróć',
+    payload: opts.backPayload ?? 'BOOK_START',
   });
+
+  await sendMessage(
+    accessToken,
+    psid,
+    {
+      text: `${opts.headline ? `${opts.headline}\n\n` : ''}📅 Wybierz dzień:\n\n${page.map((d) => dayLine(d.date, d.count)).join('\n')}`,
+      quick_replies: quickReplies,
+    },
+    opts.messagingType ?? 'RESPONSE'
+  );
 }
 
 /**
@@ -290,7 +307,8 @@ export async function sendHourSelection(
   psid: string,
   date: string,
   slots: Slot[],
-  offset: number
+  offset: number,
+  opts: PickerOptions = {}
 ): Promise<void> {
   const { day, month, weekday } = dateStringParts(date);
   const heading = `${WEEKDAY_FULL[weekday]} ${day}.${String(month).padStart(2, '0')}`;
@@ -322,10 +340,15 @@ export async function sendHourSelection(
   }
   quickReplies.push({ content_type: 'text', title: '📅 Inny dzień', payload: 'DAYS_0' });
 
-  await sendMessage(accessToken, psid, {
-    text: `🕐 Wybierz godzinę — ${heading}:`,
-    quick_replies: quickReplies,
-  });
+  await sendMessage(
+    accessToken,
+    psid,
+    {
+      text: `${opts.headline ? `${opts.headline}\n\n` : ''}🕐 Wybierz godzinę — ${heading}:`,
+      quick_replies: quickReplies,
+    },
+    opts.messagingType ?? 'RESPONSE'
+  );
 }
 
 /**
@@ -370,6 +393,11 @@ export async function sendBookingConfirmation(
                 type: 'web_url',
                 url: calendarUrl,
                 title: '📆 Dodaj do kalendarza',
+              },
+              {
+                type: 'postback',
+                title: '🔄 Zmień termin',
+                payload: `RESCHEDULE_${booking.id}`,
               },
               {
                 type: 'postback',
@@ -440,7 +468,7 @@ export async function sendMyBookings(
   const quickReplies: QuickReply[] = bookings.map((b, index) => ({
     content_type: 'text',
     title: `${index + 1}`,
-    payload: `CANCEL_BOOKING_${b.id}`,
+    payload: `MANAGE_BOOKING_${b.id}`,
   }));
 
   quickReplies.push({
@@ -450,7 +478,7 @@ export async function sendMyBookings(
   });
 
   const message: MessageContent = {
-    text: `Twoje nadchodzące wizyty:\n\n${bookingsList}\n\nKtórą chcesz odwołać?`,
+    text: `Twoje nadchodzące wizyty:\n\n${bookingsList}\n\nKtórą chcesz zmienić lub odwołać?`,
     quick_replies: quickReplies,
   };
 
@@ -486,11 +514,113 @@ export async function sendCancellationConfirmation(
 }
 
 /**
+ * One booking picked from "Moje wizyty": change the date or cancel
+ */
+export async function sendBookingOptions(
+  accessToken: string,
+  psid: string,
+  booking: BookingWithDetails
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text:
+      `💅 ${booking.slot.service.name}\n📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n` +
+      'Co chcesz zrobić z tą wizytą?',
+    quick_replies: [
+      { content_type: 'text', title: '🔄 Zmień termin', payload: `RESCHEDULE_${booking.id}` },
+      { content_type: 'text', title: '❌ Odwołaj', payload: `CANCEL_BOOKING_${booking.id}` },
+      { content_type: 'text', title: '◀️ Wróć', payload: 'BOOK_MANAGE' },
+    ],
+  });
+}
+
+/**
+ * Headline for the day/hour pickers while rescheduling
+ */
+export function rescheduleHeadline(booking: BookingWithDetails): string {
+  return (
+    `🔄 Zmiana terminu: ${booking.slot.service.name}\n` +
+    `Obecny termin: ${formatSlotForMessenger(booking.slot.start_time)}`
+  );
+}
+
+/**
+ * Nothing else is free for this booking's service/staff: keep the visit or cancel it
+ */
+export async function sendRescheduleNoSlots(
+  accessToken: string,
+  psid: string,
+  booking: BookingWithDetails,
+  phone: string | null
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text:
+      'Niestety nie ma teraz innych wolnych terminów na ten zabieg 😔\n' +
+      `Twoja wizyta (${formatSlotForMessenger(booking.slot.start_time)}) pozostaje bez zmian.` +
+      phoneLine(phone),
+    quick_replies: [
+      { content_type: 'text', title: '❌ Odwołaj wizytę', payload: `CANCEL_BOOKING_${booking.id}` },
+      { content_type: 'text', title: '◀️ Wróć', payload: 'BOOK_MANAGE' },
+    ],
+  });
+}
+
+/**
+ * Confirms a moved booking (old -> new time)
+ */
+export async function sendRescheduleConfirmation(
+  accessToken: string,
+  psid: string,
+  booking: BookingWithDetails,
+  previousStartTime: string,
+  tenant: Tenant
+): Promise<void> {
+  const calendarUrl = generateGoogleCalendarUrl({
+    title: `${booking.slot.service.name} - ${tenant.name}`,
+    description: `Wizyta w ${tenant.name}`,
+    location: tenant.address ?? '',
+    startTime: new Date(booking.slot.start_time),
+    endTime: new Date(booking.slot.end_time),
+  });
+
+  await sendMessage(accessToken, psid, {
+    text:
+      'Termin wizyty został zmieniony ✨\n\n' +
+      `💅 ${booking.slot.service.name}\n` +
+      `❌ było: ${formatSlotForMessenger(previousStartTime)}\n` +
+      `✅ jest: ${formatSlotForMessenger(booking.slot.start_time)}\n` +
+      (tenant.address ? `📍 ${tenant.address}\n` : '') +
+      (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : ''),
+  });
+
+  await sendMessage(accessToken, psid, {
+    attachment: {
+      type: 'template',
+      payload: {
+        template_type: 'generic',
+        elements: [
+          {
+            title: 'Nowy termin wizyty ✨',
+            subtitle: `${booking.slot.service.name} | ${formatSlotForMessenger(booking.slot.start_time)}`,
+            buttons: [
+              { type: 'web_url', url: calendarUrl, title: '📆 Dodaj do kalendarza' },
+              { type: 'postback', title: '🔄 Zmień termin', payload: `RESCHEDULE_${booking.id}` },
+              { type: 'postback', title: '❌ Odwołaj', payload: `CANCEL_BOOKING_${booking.id}` },
+            ],
+          },
+        ],
+      },
+    },
+  });
+}
+
+/**
  * Sends "slot taken" message
  */
 export async function sendSlotTaken(
   accessToken: string,
-  psid: string
+  psid: string,
+  // While rescheduling, "retry" must keep the booking being moved
+  retryPayload = 'BOOK_START'
 ): Promise<void> {
   const message: MessageContent = {
     text: 'Ups! Ten termin został właśnie zajęty 😔\nWybierz inny termin:',
@@ -498,7 +628,7 @@ export async function sendSlotTaken(
       {
         content_type: 'text',
         title: '📅 Zobacz terminy',
-        payload: 'BOOK_START',
+        payload: retryPayload,
       },
     ],
   };
@@ -812,33 +942,25 @@ export async function sendWaitlistWindowClosing(
 }
 
 /**
- * A slot appeared while the customer is still inside the 24h window
+ * A slot appeared while the customer is still inside the 24h window.
+ * Same flow as a normal booking: day picker first (skipped when only one day is
+ * free), then hours. The conversation state must already hold service + staff.
  */
 export async function sendWaitlistSlotsAvailable(
   accessToken: string,
   psid: string,
   serviceName: string,
-  slots: Slot[]
+  days: Array<{ date: string; count: number }>,
+  // Hours of the only free day (used when days.length === 1)
+  singleDaySlots: Slot[]
 ): Promise<void> {
-  const slotList = slots
-    .map((slot, index) => `${index + 1}. ${formatSlotForMessenger(slot.start_time)}`)
-    .join('\n');
-
-  const quickReplies: QuickReply[] = slots.map((slot, index) => ({
-    content_type: 'text',
-    title: `${index + 1}`,
-    payload: `SLOT_${slot.id}`,
-  }));
-
-  quickReplies.push({ content_type: 'text', title: '📅 Inne terminy', payload: 'BOOK_START' });
-
-  await sendMessage(
-    accessToken,
-    psid,
-    {
-      text: `🔔 Mamy wolne terminy na „${serviceName}”!\n\n${slotList}\n\nWybierz numer terminu:`,
-      quick_replies: quickReplies,
-    },
-    'UPDATE'
-  );
+  const opts: PickerOptions = {
+    headline: `🔔 Mamy wolne terminy na „${serviceName}”!`,
+    messagingType: 'UPDATE',
+  };
+  if (days.length === 1) {
+    await sendHourSelection(accessToken, psid, days[0].date, singleDaySlots, 0, opts);
+    return;
+  }
+  await sendDaySelection(accessToken, psid, days, 0, undefined, opts);
 }
