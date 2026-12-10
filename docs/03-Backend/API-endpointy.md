@@ -41,8 +41,8 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 |---|---|---|
 | GET | `/?filter=active\|deleted\|all` | Lista zabiegów (domyślnie `all`; obsługuje też legacy `?active_only=true`). |
 | GET | `/:id` | Pojedynczy zabieg. |
-| POST | `/` | Utworzenie zabiegu (`name`, `duration_min` 5–480, `buffer_min?` 0–240 — przerwa po zabiegu, `price?`, `show_price?`). |
-| PATCH | `/:id` | Aktualizacja zabiegu. |
+| POST | `/` | Utworzenie zabiegu (`name`, `duration_min` 5–480, `buffer_min?` 0–240 — przerwa po zabiegu, `prep_notes?` do 1000 znaków — informacje dla klientki przed zabiegiem (puste → `NULL`), `price?`, `show_price?`). |
+| PATCH | `/:id` | Aktualizacja zabiegu (te same pola co przy tworzeniu, w tym `prep_notes`). |
 | DELETE | `/:id` | Soft-delete (`active = false`). Blokowane, jeśli istnieją przyszłe potwierdzone rezerwacje (`HAS_BOOKINGS`). |
 | POST | `/:id/restore` | Przywrócenie soft-deleted zabiegu. |
 | DELETE | `/:id/permanent` | Trwałe usunięcie (`deleted_at`), wymaga wcześniejszego soft-delete. |

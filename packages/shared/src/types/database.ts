@@ -116,6 +116,7 @@ export interface Service {
   name: string;
   duration_min: number;
   buffer_min: number; // przerwa po zabiegu (min) - pracownica nie przyjmie w tym czasie kolejnej wizyty
+  prep_notes: string | null; // informacje dla klientki przed zabiegiem (potwierdzenie + przypomnienie 24h)
   price: number | null; // decimal
   show_price: boolean;
   active: boolean;
@@ -261,6 +262,7 @@ export interface CreateServiceInput {
   name: string;
   duration_min: number;
   buffer_min?: number;
+  prep_notes?: string | null;
   price?: number;
   show_price?: boolean;
 }
@@ -269,6 +271,7 @@ export interface UpdateServiceInput {
   name?: string;
   duration_min?: number;
   buffer_min?: number;
+  prep_notes?: string | null;
   price?: number | null;
   show_price?: boolean;
   active?: boolean;

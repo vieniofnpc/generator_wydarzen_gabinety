@@ -17,6 +17,7 @@ import {
   ActionIcon,
   Modal,
   TextInput,
+  Textarea,
   NumberInput,
   Switch,
   Skeleton,
@@ -46,6 +47,7 @@ interface ServiceFormValues {
   name: string;
   duration_min: number;
   buffer_min: number;
+  prep_notes: string;
   price: number | '';
   show_price: boolean;
 }
@@ -136,6 +138,11 @@ function ServiceCard({
             {service.buffer_min > 0 && ` + ${service.buffer_min} min przerwy`}
           </Text>
         </Group>
+        {service.prep_notes && (
+          <Badge variant="light" color="teal">
+            Wskazówki dla klientki
+          </Badge>
+        )}
         {service.price && (
           <Group gap="xs">
             <IconCurrencyZloty size={16} color="var(--mantine-color-dimmed)" />
@@ -192,6 +199,7 @@ export default function ServicesPage() {
       name: '',
       duration_min: 60,
       buffer_min: 0,
+      prep_notes: '',
       price: '',
       show_price: true,
     },
@@ -219,6 +227,7 @@ export default function ServicesPage() {
         name: values.name,
         duration_min: values.duration_min,
         buffer_min: values.buffer_min,
+        prep_notes: values.prep_notes,
         price: values.price === '' ? undefined : values.price,
         show_price: values.show_price,
       }),
@@ -327,6 +336,7 @@ export default function ServicesPage() {
       name: service.name,
       duration_min: service.duration_min,
       buffer_min: service.buffer_min ?? 0,
+      prep_notes: service.prep_notes ?? '',
       price: service.price || '',
       show_price: service.show_price,
     });
@@ -482,6 +492,17 @@ export default function ServicesPage() {
               max={240}
               allowDecimal={false}
               {...form.getInputProps('buffer_min')}
+            />
+
+            <Textarea
+              label="Informacje dla klientki przed zabiegiem"
+              description="Opcjonalnie, np. „Przyjdź bez makijażu. Unikaj opalania 48 h przed.” Wyślemy w potwierdzeniu rezerwacji i w przypomnieniu 24 h przed wizytą."
+              placeholder="Np. Przyjdź bez makijażu oczu"
+              autosize
+              minRows={3}
+              maxRows={8}
+              maxLength={1000}
+              {...form.getInputProps('prep_notes')}
             />
 
             <NumberInput

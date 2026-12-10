@@ -352,6 +352,14 @@ export async function sendHourSelection(
 }
 
 /**
+ * "Przed wizytą" block with the service's prep notes (empty when the salon set none)
+ */
+function prepNotesBlock(service: { prep_notes?: string | null }): string {
+  const notes = service.prep_notes?.trim();
+  return notes ? `\n📝 Przed wizytą:\n${notes}\n` : '';
+}
+
+/**
  * Sends booking confirmation card
  */
 export async function sendBookingConfirmation(
@@ -374,7 +382,8 @@ export async function sendBookingConfirmation(
     `💅 ${booking.slot.service.name}\n` +
     `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
     (tenant.address ? `📍 ${tenant.address}\n` : '') +
-    (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : '');
+    (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : '') +
+    prepNotesBlock(booking.slot.service);
 
   await sendMessage(accessToken, psid, { text: confirmationText });
 
@@ -761,6 +770,7 @@ export async function sendReminder(
         `💅 ${booking.slot.service.name}\n` +
         `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
         (tenant.address ? `📍 ${tenant.address}\n` : '') +
+        prepNotesBlock(booking.slot.service) +
         `\nDo zobaczenia! ✨`,
     };
     await sendMessage(accessToken, psid, message, 'UPDATE');

@@ -89,6 +89,7 @@ Struktura `settings` (typ `TenantSettings`):
 | `name` | VARCHAR(100) | |
 | `duration_min` | INTEGER, CHECK 0 < x ≤ 480 | Czas trwania zabiegu |
 | `buffer_min` | SMALLINT NOT NULL default 0, CHECK 0–240 | Przerwa po zabiegu (migracja 012): tyle minut pracownica nie przyjmie kolejnej wizyty. Wlicza się w kolizje terminów |
+| `prep_notes` | TEXT nullable, CHECK ≤ 1000 znaków | Informacje dla klientki przed zabiegiem (migracja 016): wysyłane w potwierdzeniu rezerwacji i w przypomnieniu 24 h. Puste = `NULL` |
 | `price` | DECIMAL(10,2), CHECK ≥ 0 | Cena (opcjonalna) |
 | `show_price` | BOOLEAN default true | Czy pokazywać cenę klientce |
 | `active` | BOOLEAN default true | Soft-delete: `false` = usunięty (widoczny w koszu) |
