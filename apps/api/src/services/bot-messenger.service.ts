@@ -352,6 +352,14 @@ export async function sendHourSelection(
 }
 
 /**
+ * "Wykonuje: <pracownica>" line (empty when the slot has no staff member)
+ */
+function staffLine(booking: BookingWithDetails): string {
+  const name = booking.slot.staff?.name;
+  return name ? `👩 Wykonuje: ${name}\n` : '';
+}
+
+/**
  * "Przed wizytą" block with the service's prep notes (empty when the salon set none)
  */
 function prepNotesBlock(service: { prep_notes?: string | null }): string {
@@ -380,6 +388,7 @@ export async function sendBookingConfirmation(
   const confirmationText = `Super! Twoja wizyta została potwierdzona ✨\n\n` +
     `📍 ${tenant.name}\n` +
     `💅 ${booking.slot.service.name}\n` +
+    staffLine(booking) +
     `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
     (tenant.address ? `📍 ${tenant.address}\n` : '') +
     (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : '') +
@@ -532,7 +541,7 @@ export async function sendBookingOptions(
 ): Promise<void> {
   await sendMessage(accessToken, psid, {
     text:
-      `💅 ${booking.slot.service.name}\n📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n` +
+      `💅 ${booking.slot.service.name}\n${staffLine(booking)}📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n` +
       'Co chcesz zrobić z tą wizytą?',
     quick_replies: [
       { content_type: 'text', title: '🔄 Zmień termin', payload: `RESCHEDULE_${booking.id}` },
@@ -595,6 +604,7 @@ export async function sendRescheduleConfirmation(
     text:
       'Termin wizyty został zmieniony ✨\n\n' +
       `💅 ${booking.slot.service.name}\n` +
+      staffLine(booking) +
       `❌ było: ${formatSlotForMessenger(previousStartTime)}\n` +
       `✅ jest: ${formatSlotForMessenger(booking.slot.start_time)}\n` +
       (tenant.address ? `📍 ${tenant.address}\n` : '') +
@@ -768,6 +778,7 @@ export async function sendReminder(
       text: `Przypominamy o wizycie! 💅\n\n` +
         `📍 ${tenant.name}\n` +
         `💅 ${booking.slot.service.name}\n` +
+        staffLine(booking) +
         `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
         (tenant.address ? `📍 ${tenant.address}\n` : '') +
         prepNotesBlock(booking.slot.service) +

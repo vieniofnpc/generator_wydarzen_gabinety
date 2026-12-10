@@ -111,7 +111,7 @@ async function send24hReminders(): Promise<number> {
     .select(`
       *,
       customer:customers(*),
-      slot:slots!inner(*, service:services(*)),
+      slot:slots!inner(*, service:services(*), staff:staff(*)),
       tenant:tenants(*)
     `)
     .eq('status', 'CONFIRMED')
@@ -192,7 +192,7 @@ async function send2hReminders(): Promise<number> {
     .select(`
       *,
       customer:customers(*),
-      slot:slots!inner(*, service:services(*)),
+      slot:slots!inner(*, service:services(*), staff:staff(*)),
       tenant:tenants(*)
     `)
     .eq('status', 'CONFIRMED')
