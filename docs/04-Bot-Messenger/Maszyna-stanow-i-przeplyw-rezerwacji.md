@@ -76,6 +76,7 @@ Rezerwacja terminu to dwa kroki na przyciskach, bez nowego stanu w bazie:
 ### 5. Wybór terminu (`SLOT_<id>`)
 
 `handleSlotSelection`:
+0. Jeśli w stanie jest `reschedule_booking_id` → to zmiana terminu, patrz krok 7a (zamiast poniższego).
 1. `lockSlot` — atomowa próba zablokowania (tylko jeśli `status = 'FREE'`). Porażka → `sendSlotTaken` (ktoś inny zdążył wcześniej).
 2. Sukces → **od razu** wywołuje wewnętrzne potwierdzenie rezerwacji (patrz uwaga wyżej).
 
@@ -83,7 +84,7 @@ Rezerwacja terminu to dwa kroki na przyciskach, bez nowego stanu w bazie:
 
 1. Pobiera/waliduje klientkę.
 2. `createBooking` — atomowo potwierdza slot (`LOCKED→CONFIRMED`) i tworzy rekord `booking`. Błąd → `sendSlotTaken`.
-3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
+3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"🔄 Zmień termin"** (`RESCHEDULE_<id>`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
 4. Pod potwierdzeniem bot pyta o kolejny zabieg: „💅 Kolejny zabieg” (`BOOK_START`) lub „👌 To wszystko” (`BOOK_DONE` → pożegnanie z przyciskami „Moje wizyty” i „Menu”). Limit `MAX_ACTIVE_BOOKINGS` nadal obowiązuje.
 5. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
 
@@ -91,11 +92,27 @@ Istnieje też publiczny payload `CONFIRM_BOOKING` (`handleConfirmBooking`) używ
 
 ### 7. Zarządzanie rezerwacjami (`BOOK_MANAGE`)
 
-`handleManageBookings` — pobiera przyszłe potwierdzone rezerwacje klientki (`getCustomerBookings`), wyświetla listę z numerami (payload `CANCEL_BOOKING_<id>` na każdą pozycję). Przejście → `MANAGE_MENU`.
+`handleManageBookings` — pobiera przyszłe potwierdzone rezerwacje klientki (`getCustomerBookings`), wyświetla listę z numerami (payload `MANAGE_BOOKING_<id>` na każdą pozycję). Wejście w listę kończy ewentualną niedokończoną zmianę terminu (`clearRescheduleBooking`). Przejście → `MANAGE_MENU`.
+
+`handleManageBooking` (`MANAGE_BOOKING_<id>`) — po wyborze numeru bot pokazuje wizytę z przyciskami „🔄 Zmień termin” (`RESCHEDULE_<id>`), „❌ Odwołaj” (`CANCEL_BOOKING_<id>`) i „◀️ Wróć”. Wcześniej wybór numeru odwoływał wizytę od razu.
+
+### 7a. Zmiana terminu (`RESCHEDULE_<id>`)
+
+Przeniesienie wizyty bez anulowania. Dotyczy tylko rezerwacji `CONFIRMED` z terminem w przyszłości, należącej do klientki (`getChangeableBooking`).
+
+1. `handleRescheduleStart` — zabieg i pracownica są te same co w rezerwacji (`slot.service_id`, `slot.staff_id`). Zapisuje je w stanie razem z `reschedule_booking_id` (`setSlotSelection` — bezpośredni zapis, bo walidowane przejście do `SELECT_SLOT` bywa odrzucane). Pokazuje wybór dnia z nagłówkiem „Obecny termin: …” i przyciskiem „Wróć” → `BOOK_MANAGE`. Brak innych wolnych terminów → `sendRescheduleNoSlots`, wizyta zostaje bez zmian.
+2. Dzień i godzina — te same kroki co w pkt 4 (`DAYS_<n>`, `DATE_<dzień>`).
+3. `SLOT_<id>` → `handleRescheduleSlot`: `lockSlot`, sprawdzenie, że nowy slot jest tego samego zabiegu, potem `rescheduleBooking` (patrz [[Warstwa-serwisow-i-middleware]]). Porażka → `sendSlotTaken` z przyciskiem ponowienia `RESCHEDULE_<id>` (stara wizyta zostaje nietknięta). Sukces → `sendRescheduleConfirmation` („było → jest”, dodanie do kalendarza, przyciski zmiany i odwołania) i `clearState`.
+
+Lista wolnych terminów jest ograniczona tą samą logiką kolizji co zwykła rezerwacja, więc przerwa po zabiegu (`buffer_min`) może zasłonić terminy sąsiadujące z obecną wizytą.
 
 ### 8. Anulowanie przez klientkę (`CANCEL_BOOKING_<id>`)
 
 `handleCancelBooking` — weryfikuje, że rezerwacja należy do klientki (`booking.customer_id === customer.id`), anuluje (`cancelBooking` — zwalnia slot), wysyła potwierdzenie anulowania. Przejście → `CANCELLED`, następnie `clearState` → `WELCOME`.
+
+### 8a. Powiadomienie z listy oczekujących
+
+Gdy cron (`processWaitlist`, `waitlist.service.ts`) znajdzie wolny termin dla wpisu `WAITING` w oknie 24 h, wysyła ten sam schemat co zwykła rezerwacja: wybór dnia (`sendDaySelection`) z nagłówkiem „🔔 Mamy wolne terminy na …” jako wiadomość `UPDATE`, a gdy wolny jest tylko jeden dzień — od razu wybór godziny (`sendHourSelection`). Przed wysyłką `setSlotSelection` zapisuje w stanie zabieg i pracownicę z wpisu, dzięki czemu przyciski `DATE_`/`DAYS_`/`SLOT_` działają jak w normalnej rezerwacji. Dla wpisu „dowolny zabieg” zabieg wynika z najwcześniejszego wolnego slotu.
 
 ### 9. Wolny tekst
 

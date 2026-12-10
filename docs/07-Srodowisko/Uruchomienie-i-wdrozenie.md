@@ -45,6 +45,7 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 12. `012_service_buffer_min.sql` — `services.buffer_min` (przerwa po zabiegu).
 13. `013_booking_completed_no_show_status.sql` — wartości `COMPLETED` i `NO_SHOW` w enumie `booking_status` oraz `BOOKING_NO_SHOW` / `BOOKING_NO_SHOW_REVERTED` w `activity_action` (osobna migracja z tego samego powodu co 006).
 14. `014_backfill_completed_bookings.sql` — jednorazowo przestawia odbyte rezerwacje (`CONFIRMED` z zakończonym terminem) na `COMPLETED`.
+15. `015_booking_reschedule.sql` — „Zmień termin”: wartość `BOOKING_RESCHEDULED` w `activity_action` i kolumna `customer_state.reschedule_booking_id`.
 
 > **Kolejność wdrożenia:** migracje 013–014 trzeba zastosować **przed** wdrożeniem kodu API z tej zmiany — zapytania o status `COMPLETED` / `NO_SHOW` na bazie bez nowych wartości enuma kończą się błędem.
 
