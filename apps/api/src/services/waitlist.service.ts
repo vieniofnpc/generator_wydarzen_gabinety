@@ -10,12 +10,14 @@
 
 import { supabaseAdmin } from '../lib/supabase.js';
 import { getTenant } from './tenant.service.js';
-import { getAvailableSlots } from './slot.service.js';
+import { getAvailableSlots, getAvailableDays, uniqueByStart } from './slot.service.js';
+import { setSlotSelection } from './bot-state.service.js';
 import * as messenger from './bot-messenger.service.js';
 import {
   MESSENGER_WINDOW_HOURS,
   WAITLIST_WARNING_AFTER_HOURS,
   BOOKING_HORIZON_DAYS,
+  getZonedDateString,
 } from '@slotbot/shared';
 import type {
   WaitlistEntry,
@@ -246,18 +248,26 @@ export async function processWaitlist(): Promise<{
       // 2. A slot is free: notify inside the window
       const match = await findServiceWithFreeSlots(entry);
       if (match) {
-        const slots = await getAvailableSlots(
+        const days = await getAvailableDays(
           entry.tenant_id,
           match.serviceId,
-          entry.staff_id,
-          6
+          entry.staff_id
         );
-        if (slots.length > 0) {
+        if (days.length > 0) {
+          // Remember service/staff so the day/hour buttons work like in a normal booking
+          await setSlotSelection(entry.tenant_id, entry.psid, match.serviceId, entry.staff_id);
+          const singleDaySlots =
+            days.length === 1
+              ? uniqueByStart(
+                  await getAvailableSlots(entry.tenant_id, match.serviceId, entry.staff_id, 1000)
+                ).filter((s) => getZonedDateString(new Date(s.start_time)) === days[0].date)
+              : [];
           await messenger.sendWaitlistSlotsAvailable(
             tenant.fb_access_token,
             entry.psid,
             match.serviceName,
-            slots
+            days,
+            singleDaySlots
           );
           await supabaseAdmin
             .from('waitlist_entries')

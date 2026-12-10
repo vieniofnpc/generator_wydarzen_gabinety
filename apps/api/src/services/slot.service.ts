@@ -10,6 +10,7 @@ import {
   addDays,
   createDateTime,
   parseTimeToMinutes,
+  getZonedDateString,
 } from '@slotbot/shared';
 import type {
   Slot,
@@ -498,4 +499,37 @@ export async function cleanupExpiredLocks(): Promise<number> {
   }
 
   return data?.length ?? 0;
+}
+
+/**
+ * "No preference" returns the same hour for every qualified staff member; show each
+ * hour once (the first slot wins - results are ordered by start time).
+ */
+export function uniqueByStart<T extends { start_time: string }>(slots: T[]): T[] {
+  const seen = new Set<number>();
+  return slots.filter((s) => {
+    const t = new Date(s.start_time).getTime();
+    if (seen.has(t)) return false;
+    seen.add(t);
+    return true;
+  });
+}
+
+/**
+ * Groups free slots (Warsaw time) by calendar day
+ */
+export async function getAvailableDays(
+  tenantId: string,
+  serviceId: string,
+  staffId: string | null
+): Promise<Array<{ date: string; count: number }>> {
+  const slots = uniqueByStart(await getAvailableSlots(tenantId, serviceId, staffId, 1000));
+  const counts = new Map<string, number>();
+  for (const slot of slots) {
+    const date = getZonedDateString(new Date(slot.start_time));
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, count]) => ({ date, count }));
 }

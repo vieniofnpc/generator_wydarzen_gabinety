@@ -113,6 +113,12 @@ export function parsePayload(payload: string): {
   if (payload.startsWith('WAITLIST_JOIN_')) {
     return { type: 'WAITLIST_JOIN', id: payload.replace('WAITLIST_JOIN_', '') };
   }
+  if (payload.startsWith('MANAGE_BOOKING_')) {
+    return { type: 'MANAGE_BOOKING', id: payload.replace('MANAGE_BOOKING_', '') };
+  }
+  if (payload.startsWith('RESCHEDULE_')) {
+    return { type: 'RESCHEDULE', id: payload.replace('RESCHEDULE_', '') };
+  }
   if (payload.startsWith('CANCEL_BOOKING_')) {
     return { type: 'CANCEL_BOOKING', id: payload.replace('CANCEL_BOOKING_', '') };
   }
