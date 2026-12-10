@@ -69,6 +69,7 @@ export async function createService(
       name: input.name,
       duration_min: input.duration_min,
       buffer_min: input.buffer_min ?? 0,
+      prep_notes: input.prep_notes ?? null,
       price: input.price ?? null,
       show_price: input.show_price ?? true,
       active: true,

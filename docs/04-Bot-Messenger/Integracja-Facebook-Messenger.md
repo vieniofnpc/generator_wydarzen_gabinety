@@ -47,6 +47,7 @@ Standardowy handshake Facebooka: porównanie `hub.verify_token` z `FB_VERIFY_TOK
 - Odpowiedzi na działanie klientki: `messaging_type: 'RESPONSE'`.
 - Wiadomości proaktywne (przypomnienia, odwołania, lista oczekujących) **w oknie 24 h** od ostatniej wiadomości klientki: `messaging_type: 'UPDATE'`. Okno liczone z `customers.last_message_at`, z 30 min zapasem (`isInsideStandardWindow`).
 - Wiadomości proaktywne **poza oknem**: szablon Utility (`sendUtilityMessage`, `messaging_type: 'UTILITY'`). Szablony `slotbot_reminder_pl` i `slotbot_cancellation_pl` są tworzone automatycznie przy pierwszej wysyłce (`ensureUtilityTemplate`), co wymaga uprawnienia `page_utility_messaging` — po jego dodaniu stronę FB trzeba odłączyć i połączyć ponownie w ustawieniach.
+- Notatka `services.prep_notes` („Przed wizytą”) trafia do przypomnienia 24 h tylko wtedy, gdy idzie ono zwykłą wiadomością w oknie 24 h. Szablon Utility (`slotbot_reminder_pl`) ma stały tekst z 4 parametrami i notatki nie zawiera; ta zawsze jest w potwierdzeniu rezerwacji.
 - Tagi wiadomości (np. `CONFIRMED_EVENT_UPDATE`) nie są używane: Meta odrzuca je od 2026-04-27. Lista oczekujących działa tylko w oknie 24 h (ostrzeżenie po 23 h).
 
 Typy wiadomości obsługiwane przez `MessageContent` (`packages/shared/src/types/messenger.ts`): zwykły tekst, tekst z quick repliami (max 13, tytuł max 20 znaków — `MAX_QUICK_REPLIES`, `MAX_QUICK_REPLY_TITLE_LENGTH`), generic template (karty z przyciskami `web_url` / `postback`).

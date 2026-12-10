@@ -84,7 +84,7 @@ Rezerwacja terminu to dwa kroki na przyciskach, bez nowego stanu w bazie:
 
 1. Pobiera/waliduje klientkę.
 2. `createBooking` — atomowo potwierdza slot (`LOCKED→CONFIRMED`) i tworzy rekord `booking`. Błąd → `sendSlotTaken`.
-3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"🔄 Zmień termin"** (`RESCHEDULE_<id>`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
+3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/terminu/adresu oraz — jeśli zabieg ma `services.prep_notes` — blokiem „📝 Przed wizytą:” z tą notatką (`prepNotesBlock`) + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"🔄 Zmień termin"** (`RESCHEDULE_<id>`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
 4. Pod potwierdzeniem bot pyta o kolejny zabieg: „💅 Kolejny zabieg” (`BOOK_START`) lub „👌 To wszystko” (`BOOK_DONE` → pożegnanie z przyciskami „Moje wizyty” i „Menu”). Limit `MAX_ACTIVE_BOOKINGS` nadal obowiązuje.
 5. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
 

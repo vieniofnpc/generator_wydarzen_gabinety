@@ -15,10 +15,19 @@ import {
   permanentDeleteService,
 } from '../services/service.service.js';
 
+// Blank notes mean "none": stored as NULL
+const prepNotes = z
+  .string()
+  .max(1000)
+  .nullable()
+  .optional()
+  .transform((v) => (v == null || v.trim() === '' ? null : v.trim()));
+
 const createServiceSchema = z.object({
   name: z.string().min(1).max(100),
   duration_min: z.number().int().min(5).max(480),
   buffer_min: z.number().int().min(0).max(240).optional(),
+  prep_notes: prepNotes,
   price: z.number().min(0).max(100000).optional(),
   show_price: z.boolean().optional(),
 });
@@ -27,6 +36,7 @@ const updateServiceSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   duration_min: z.number().int().min(5).max(480).optional(),
   buffer_min: z.number().int().min(0).max(240).optional(),
+  prep_notes: prepNotes,
   price: z.number().min(0).max(100000).optional().nullable(),
   show_price: z.boolean().optional(),
   active: z.boolean().optional(),

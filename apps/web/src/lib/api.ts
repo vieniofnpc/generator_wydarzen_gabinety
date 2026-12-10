@@ -104,7 +104,7 @@ export const apiClient = {
   getService: (id: string) =>
     api<{ service: any }>(`/services/${id}`),
 
-  createService: (data: { name: string; duration_min: number; buffer_min?: number; price?: number; show_price?: boolean }) =>
+  createService: (data: { name: string; duration_min: number; buffer_min?: number; prep_notes?: string | null; price?: number; show_price?: boolean }) =>
     api<{ service: any }>('/services', { method: 'POST', body: data }),
 
   updateService: (id: string, data: Record<string, unknown>) =>
