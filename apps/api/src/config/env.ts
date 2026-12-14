@@ -24,6 +24,12 @@ const envSchema = z.object({
   FB_APP_SECRET: z.string().min(1),
   FB_VERIFY_TOKEN: z.string().min(1),
 
+  // Paymove (optional online payments; API key, product id and webhook secret are all needed)
+  PAYMOVE_API_KEY: z.string().min(1).optional(),
+  PAYMOVE_PRODUCT_ID: z.string().uuid().optional(),
+  PAYMOVE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  PAYMOVE_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+
   // Cron (required in production; used by Supabase pg_cron to call /cron/run)
   CRON_SECRET: z.string().min(16).optional(),
 

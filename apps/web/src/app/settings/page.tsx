@@ -33,6 +33,7 @@ import {
   IconBell,
   IconBuilding,
   IconRepeat,
+  IconCreditCard,
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import { useAppStore } from '@/lib/store';
@@ -85,6 +86,24 @@ export default function SettingsPage() {
     },
   });
 
+  // Optional online payment: the salon's own IBAN is required to switch it on
+  const paymentsForm = useForm({
+    initialValues: {
+      enabled: false,
+      iban: '',
+      holderName: '',
+    },
+    validate: {
+      iban: (value, values) => {
+        const iban = value.replace(/\s+/g, '').toUpperCase();
+        if (iban === '') return values.enabled ? 'Podaj numer konta' : null;
+        return /^PL\d{26}$/.test(iban) ? null : 'Nieprawidłowy numer konta (PL + 26 cyfr)';
+      },
+      holderName: (value, values) =>
+        values.enabled && value.trim() === '' ? 'Podaj nazwę właściciela konta' : null,
+    },
+  });
+
   // Track if forms have been initialized to prevent re-initialization
   const formsInitialized = useRef(false);
 
@@ -106,6 +125,11 @@ export default function SettingsPage() {
       });
       schedulingForm.setValues({
         generationHorizonWeeks: data.tenant.settings?.scheduling?.generationHorizonWeeks ?? 8,
+      });
+      paymentsForm.setValues({
+        enabled: data.tenant.settings?.payments?.enabled ?? false,
+        iban: data.tenant.settings?.payments?.iban ?? '',
+        holderName: data.tenant.settings?.payments?.holderName ?? '',
       });
     }
   }, [data]);
@@ -160,6 +184,25 @@ export default function SettingsPage() {
       notifications.show({
         title: 'Sukces',
         message: 'Ustawienia grafiku zostały zapisane',
+        color: 'green',
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        title: 'Błąd',
+        message: error instanceof Error ? error.message : 'Nie udało się zapisać ustawień',
+        color: 'red',
+      });
+    },
+  });
+
+  const updatePaymentsMutation = useMutation({
+    mutationFn: apiClient.updatePayments,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tenant'] });
+      notifications.show({
+        title: 'Sukces',
+        message: 'Ustawienia płatności zostały zapisane',
         color: 'green',
       });
     },
@@ -430,6 +473,61 @@ export default function SettingsPage() {
                 <Button
                   type="submit"
                   loading={updateSchedulingMutation.isPending}
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  Zapisz ustawienia
+                </Button>
+              </Stack>
+            </form>
+          )}
+        </Paper>
+
+        {/* Optional online payment before the visit */}
+        <Paper withBorder p="lg" radius="md">
+          <Group mb="md">
+            <IconCreditCard size={20} />
+            <Title order={3}>Płatności online</Title>
+          </Group>
+
+          {isLoading ? (
+            <Skeleton height={40} />
+          ) : (
+            <form
+              onSubmit={paymentsForm.onSubmit((values) =>
+                updatePaymentsMutation.mutate({
+                  enabled: values.enabled,
+                  iban: values.iban.replace(/\s+/g, '').toUpperCase(),
+                  holderName: values.holderName.trim(),
+                })
+              )}
+            >
+              <Stack>
+                <Text size="sm" c="dimmed">
+                  Klientka może opłacić całą cenę zabiegu z góry (BLIK, karta, Google Pay, Apple Pay).
+                  Płatność jest opcjonalna: wizyta jest rezerwowana tak samo, a niezapłaconą
+                  rezerwację klientka reguluje na miejscu. Środki trafiają na Twoje konto.
+                </Text>
+
+                <Switch
+                  label="Pozwól klientkom płacić online przed wizytą"
+                  {...paymentsForm.getInputProps('enabled', { type: 'checkbox' })}
+                />
+
+                <TextInput
+                  label="Numer konta (IBAN)"
+                  placeholder="PL00 0000 0000 0000 0000 0000 0000"
+                  {...paymentsForm.getInputProps('iban')}
+                />
+
+                <TextInput
+                  label="Właściciel konta"
+                  description="Imię i nazwisko lub nazwa firmy"
+                  {...paymentsForm.getInputProps('holderName')}
+                />
+
+                <Button
+                  type="submit"
+                  loading={updatePaymentsMutation.isPending}
                   style={{ alignSelf: 'flex-start' }}
                 >
                   Zapisz ustawienia

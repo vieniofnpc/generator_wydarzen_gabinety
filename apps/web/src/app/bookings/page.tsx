@@ -48,6 +48,23 @@ const BOOKING_STATUS_LABELS: Record<string, { label: string; color: string }> = 
   CANCELLED: { label: 'Odwołana', color: 'red' },
 };
 
+// Online payment (Paymove); NONE = paid at the salon, nothing to show
+const PAYMENT_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  PENDING: { label: 'Płatność w toku', color: 'yellow' },
+  PAID: { label: 'Opłacona online', color: 'green' },
+  FAILED: { label: 'Do zapłaty na miejscu', color: 'orange' },
+};
+
+function PaymentStatusBadge({ status }: { status?: string }) {
+  const entry = status ? PAYMENT_STATUS_LABELS[status] : undefined;
+  if (!entry) return null;
+  return (
+    <Badge color={entry.color} variant="outline" size="xs" ml={6}>
+      {entry.label}
+    </Badge>
+  );
+}
+
 function BookingStatusBadge({ status }: { status: string }) {
   const { label, color } = BOOKING_STATUS_LABELS[status] ?? { label: status, color: 'gray' };
   return (
@@ -237,6 +254,7 @@ export default function BookingsPage() {
                     <Table.Td>{booking.slot.staff?.name || '—'}</Table.Td>
                     <Table.Td>
                       <BookingStatusBadge status={booking.status} />
+                      <PaymentStatusBadge status={booking.payment_status} />
                     </Table.Td>
                     <Table.Td>
                       <Group gap={4} wrap="nowrap">

@@ -217,3 +217,29 @@ export async function updateSchedulingSettings(
     throw new Error(`Failed to update scheduling settings: ${error.message}`);
   }
 }
+
+/**
+ * Updates tenant online payment settings (salon IBAN + on/off switch).
+ * Input is already validated by the route (valid IBAN when enabled).
+ */
+export async function updatePaymentSettings(
+  tenantId: string,
+  payments: NonNullable<TenantSettings['payments']>
+): Promise<void> {
+  const tenant = await getTenant(tenantId);
+  if (!tenant) throw new Error('Tenant not found');
+
+  const updatedSettings: TenantSettings = {
+    ...tenant.settings,
+    payments,
+  };
+
+  const { error } = await supabaseAdmin
+    .from('tenants')
+    .update({ settings: updatedSettings })
+    .eq('id', tenantId);
+
+  if (error) {
+    throw new Error(`Failed to update payment settings: ${error.message}`);
+  }
+}

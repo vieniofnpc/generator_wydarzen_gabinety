@@ -36,6 +36,7 @@ import {
   clearRescheduleBooking,
 } from './bot-state.service.js';
 import { joinWaitlist, touchCustomerWindow } from './waitlist.service.js';
+import { isPaymentOffered, getPaymentAmountGrosze, startBookingPayment } from './payment.service.js';
 import * as messenger from './bot-messenger.service.js';
 
 /**
@@ -133,6 +134,14 @@ async function handlePayload(
 
     case 'CONFIRM_BOOKING':
       await handleConfirmBooking(tenant, accessToken, psid);
+      break;
+
+    case 'PAY_NOW':
+      await handlePaymentChoice(tenant, accessToken, psid, parsed.id!, true);
+      break;
+
+    case 'PAY_ONSITE':
+      await handlePaymentChoice(tenant, accessToken, psid, parsed.id!, false);
       break;
 
     case 'BOOK_MANAGE':
@@ -376,8 +385,30 @@ async function handleSlotSelection(
     return;
   }
 
+  // Salon with optional online payment: let the customer choose (slot stays locked meanwhile)
+  const amountGrosze = getPaymentAmountGrosze(slot.service);
+  if (amountGrosze !== null && isPaymentOffered(tenant, slot.service)) {
+    await messenger.sendPaymentChoice(accessToken, psid, slotId, slot.service.name, amountGrosze);
+    return;
+  }
+
   // Auto-confirm immediately (simplified flow)
   await handleConfirmBookingInternal(tenant, accessToken, psid, slotId);
+}
+
+/**
+ * Handles the payment choice (PAY_NOW_<slotId> / PAY_ONSITE_<slotId>).
+ * The booking is created either way; "pay now" additionally sends the payment link.
+ * Confirming the slot fails when the lock expired or is not this customer's.
+ */
+async function handlePaymentChoice(
+  tenant: Tenant,
+  accessToken: string,
+  psid: string,
+  slotId: string,
+  payOnline: boolean
+): Promise<void> {
+  await handleConfirmBookingInternal(tenant, accessToken, psid, slotId, payOnline);
 }
 
 /**
@@ -404,7 +435,8 @@ async function handleConfirmBookingInternal(
   tenant: Tenant,
   accessToken: string,
   psid: string,
-  slotId: string
+  slotId: string,
+  payOnline = false
 ): Promise<void> {
   // Get or create customer
   const customer = await getCustomerByPsid(tenant.id, psid);
@@ -432,6 +464,27 @@ async function handleConfirmBookingInternal(
 
     // Transition to BOOKED state
     await transitionState(tenant.id, psid, 'BOOKED');
+
+    // Optional online payment: the booking stands whatever happens here
+    // (own try/catch: a failure here must not look like "slot taken" to the customer)
+    if (payOnline && isPaymentOffered(tenant, fullBooking.slot.service)) {
+      try {
+        const payment = await startBookingPayment(tenant, fullBooking);
+        if (payment) {
+          await messenger.sendPaymentLink(
+            accessToken,
+            psid,
+            payment.redirectUrl,
+            fullBooking.slot.service.name,
+            payment.amountGrosze
+          );
+        } else {
+          await messenger.sendPaymentUnavailable(accessToken, psid);
+        }
+      } catch (paymentError) {
+        console.error(`Payment step failed for booking ${booking.id}:`, paymentError);
+      }
+    }
   } catch (error) {
     console.error('Booking creation failed:', error);
     await messenger.sendSlotTaken(accessToken, psid);

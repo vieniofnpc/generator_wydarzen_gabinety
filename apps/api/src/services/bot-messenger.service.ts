@@ -985,3 +985,107 @@ export async function sendWaitlistSlotsAvailable(
   }
   await sendDaySelection(accessToken, psid, days, 0, undefined, opts);
 }
+
+// -----------------------------------------------------------------------------
+// Optional online payment (Paymove)
+// -----------------------------------------------------------------------------
+
+function formatPricePln(amountGrosze: number): string {
+  return `${(amountGrosze / 100).toFixed(2).replace('.', ',')} zł`;
+}
+
+/**
+ * Asks whether to pay online now or at the salon (salon has online payments enabled).
+ * The slot is already locked for this customer.
+ */
+export async function sendPaymentChoice(
+  accessToken: string,
+  psid: string,
+  slotId: string,
+  serviceName: string,
+  amountGrosze: number
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text:
+      `Jak chcesz zapłacić za zabieg „${serviceName}" (${formatPricePln(amountGrosze)})?\n\n` +
+      `Płatność online jest opcjonalna. Wizytę zarezerwujemy w obu przypadkach.`,
+    quick_replies: [
+      { content_type: 'text', title: '💳 Zapłać teraz', payload: `PAY_NOW_${slotId}` },
+      { content_type: 'text', title: '🏠 Na miejscu', payload: `PAY_ONSITE_${slotId}` },
+    ],
+  });
+}
+
+/**
+ * Sends the Paymove checkout link for an already confirmed booking
+ */
+export async function sendPaymentLink(
+  accessToken: string,
+  psid: string,
+  redirectUrl: string,
+  serviceName: string,
+  amountGrosze: number
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    attachment: {
+      type: 'template',
+      payload: {
+        template_type: 'generic',
+        elements: [
+          {
+            title: `Płatność: ${formatPricePln(amountGrosze)}`,
+            subtitle: `${serviceName}. Powiadomimy Cię, gdy płatność zostanie przyjęta.`,
+            buttons: [{ type: 'web_url', url: redirectUrl, title: '💳 Zapłać online' }],
+          },
+        ],
+      },
+    },
+  });
+}
+
+/**
+ * The online payment link could not be created: the booking stands, pay at the salon
+ */
+export async function sendPaymentUnavailable(
+  accessToken: string,
+  psid: string
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text:
+      'Nie udało się uruchomić płatności online 😔\n' +
+      'Twoja wizyta jest zarezerwowana, a za zabieg zapłacisz na miejscu.',
+  });
+}
+
+export async function sendPaymentSuccess(
+  accessToken: string,
+  psid: string,
+  booking: BookingWithDetails
+): Promise<void> {
+  const amount = booking.payment_amount_grosze
+    ? ` (${formatPricePln(booking.payment_amount_grosze)})`
+    : '';
+  await sendMessage(accessToken, psid, {
+    text:
+      `Płatność${amount} została przyjęta ✅\n\n` +
+      `💅 ${booking.slot.service.name}\n` +
+      `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n` +
+      `Do zobaczenia!`,
+  });
+}
+
+/**
+ * Online payment was rejected, cancelled or abandoned: the booking stands, pay at the salon
+ */
+export async function sendPaymentFailed(
+  accessToken: string,
+  psid: string,
+  booking: BookingWithDetails
+): Promise<void> {
+  await sendMessage(accessToken, psid, {
+    text:
+      `Płatność online nie została zrealizowana ❌\n\n` +
+      `Twoja wizyta (${booking.slot.service.name}, ${formatSlotForMessenger(booking.slot.start_time)}) ` +
+      `nadal jest zarezerwowana, a za zabieg zapłacisz na miejscu.`,
+  });
+}

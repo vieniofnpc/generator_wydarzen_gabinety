@@ -88,6 +88,9 @@ export const apiClient = {
   updateScheduling: (data: { generationHorizonWeeks?: number }) =>
     api<{ scheduling: any }>('/tenant/scheduling', { method: 'PATCH', body: data }),
 
+  updatePayments: (data: { enabled: boolean; iban: string; holderName: string }) =>
+    api<{ payments: any }>('/tenant/payments', { method: 'PATCH', body: data }),
+
   connectFacebook: (accessToken: string, pageId: string) =>
     api<{ connected: boolean; page_id: string }>('/tenant/facebook/connect', {
       method: 'POST',

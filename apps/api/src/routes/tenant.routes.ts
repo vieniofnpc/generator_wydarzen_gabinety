@@ -13,7 +13,9 @@ import {
   disconnectFacebookPage,
   updateNotificationSettings,
   updateSchedulingSettings,
+  updatePaymentSettings,
 } from '../services/tenant.service.js';
+import { isPaymoveConfigured, isValidPolishIban } from '../lib/paymove.js';
 import {
   exchangeToken,
   getPageAccessToken,
@@ -49,6 +51,45 @@ const updateNotificationsSchema = z.object({
 const updateSchedulingSchema = z.object({
   generationHorizonWeeks: z.number().int().min(1).max(26).optional(),
 });
+
+// Optional online payments. IBAN is normalised (spaces removed, upper case); enabling
+// requires a valid Polish IBAN and an account holder, and Paymove configured on the server.
+const updatePaymentsSchema = z
+  .object({
+    enabled: z.boolean(),
+    iban: z
+      .string()
+      .transform((v) => v.replace(/\s+/g, '').toUpperCase())
+      .default(''),
+    holderName: z.string().trim().max(140).default(''),
+  })
+  .superRefine((v, ctx) => {
+    if (v.iban !== '' && !isValidPolishIban(v.iban)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['iban'],
+        message: 'Nieprawidłowy numer konta (IBAN: PL + 26 cyfr)',
+      });
+    }
+    if (!v.enabled) return;
+    if (v.iban === '') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['iban'], message: 'Podaj numer konta' });
+    }
+    if (v.holderName === '') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['holderName'],
+        message: 'Podaj nazwę właściciela konta',
+      });
+    }
+    if (!isPaymoveConfigured()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['enabled'],
+        message: 'Płatności online są chwilowo niedostępne',
+      });
+    }
+  });
 
 const facebookConnectSchema = z.object({
   access_token: z.string().min(1),
@@ -127,6 +168,35 @@ export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
       return {
         success: true,
         data: { notifications: tenant?.settings.notifications },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+      throw error;
+    }
+  });
+
+  // Update online payment settings (salon IBAN + on/off switch)
+  fastify.patch('/payments', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = updatePaymentsSchema.parse(request.body);
+
+      await updatePaymentSettings(tenantId, body);
+
+      const tenant = await getTenant(tenantId);
+
+      return {
+        success: true,
+        data: { payments: tenant?.settings.payments },
       };
     } catch (error) {
       if (error instanceof z.ZodError) {
