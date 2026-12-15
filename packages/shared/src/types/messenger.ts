@@ -146,7 +146,20 @@ export interface SendMessageRequest {
 export type MessageContent =
   | TextMessageContent
   | QuickReplyMessageContent
-  | GenericTemplateContent;
+  | GenericTemplateContent
+  | ButtonTemplateContent;
+
+/** Text with up to 3 buttons in ONE message (text max 640 chars; button title max 20) */
+export interface ButtonTemplateContent {
+  attachment: {
+    type: 'template';
+    payload: {
+      template_type: 'button';
+      text: string;
+      buttons: TemplateButton[];
+    };
+  };
+}
 
 export interface TextMessageContent {
   text: string;
