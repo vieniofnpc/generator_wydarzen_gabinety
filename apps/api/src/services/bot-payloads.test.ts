@@ -18,3 +18,10 @@ describe('parsePayload (reschedule flow)', () => {
     expect(parsePayload('CANCEL_BOOKING_x')).toEqual({ type: 'CANCEL_BOOKING', id: 'x' });
   });
 });
+
+describe('parsePayload (online payment choice)', () => {
+  it('parses PAY_NOW_<slotId> and PAY_ONSITE_<slotId>', () => {
+    expect(parsePayload('PAY_NOW_slot-1')).toEqual({ type: 'PAY_NOW', id: 'slot-1' });
+    expect(parsePayload('PAY_ONSITE_slot-1')).toEqual({ type: 'PAY_ONSITE', id: 'slot-1' });
+  });
+});

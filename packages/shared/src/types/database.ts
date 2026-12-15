@@ -13,6 +13,9 @@ export type SlotStatus = 'FREE' | 'LOCKED' | 'CONFIRMED';
 // NO_SHOW is marked manually by the salon (customer did not show up)
 export type BookingStatus = 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED';
 
+// Platnosc online (Paymove) jest opcjonalna i niezalezna od statusu rezerwacji
+export type PaymentStatus = 'NONE' | 'PENDING' | 'PAID' | 'FAILED';
+
 export type CustomerState =
   | 'NEW'
   | 'WELCOME'
@@ -66,6 +69,12 @@ export interface TenantSettings {
   };
   scheduling: {
     generationHorizonWeeks: number; // Default: 8 - jak daleko w przod auto-generowac sloty z cyklicznych szablonow
+  };
+  // Opcjonalna platnosc online przed wizyta (Paymove). Brak sekcji = wylaczona.
+  payments?: {
+    enabled: boolean; // wlaczenie wymaga poprawnego IBAN
+    iban: string; // PL + 26 cyfr, bez spacji
+    holderName: string;
   };
 }
 
@@ -192,6 +201,11 @@ export interface Booking {
   status: BookingStatus;
   created_at: string;
   cancelled_at: string | null;
+  payment_status: PaymentStatus;
+  payment_amount_grosze: number | null;
+  payment_hash: string | null; // 10-znakowy hash z redirectUrl Paymove (do sprawdzania statusu)
+  payment_started_at: string | null;
+  payment_paid_at: string | null;
 }
 
 // Table: customer_state (stan konwersacji)

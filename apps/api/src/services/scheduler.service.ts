@@ -9,6 +9,7 @@ import { markCompletedBookings } from './booking.service.js';
 import { sendReminder } from './bot-messenger.service.js';
 import { generateSlotsFromTemplates } from './schedule-template.service.js';
 import { processWaitlist } from './waitlist.service.js';
+import { processPendingPayments } from './payment.service.js';
 import type { BookingWithDetails } from '@slotbot/shared';
 
 /**
@@ -20,9 +21,11 @@ export async function runScheduledTasks(): Promise<{
   slotsGenerated: number;
   bookingsCompleted: number;
   waitlist: { notified: number; warned: number; expired: number };
+  payments: { paid: number; failed: number };
   errors: string[];
 }> {
   const errors: string[] = [];
+  let payments = { paid: 0, failed: 0 };
   let locksCleanedUp = 0;
   let remindersSent = 0;
   let slotsGenerated = 0;
@@ -42,6 +45,16 @@ export async function runScheduledTasks(): Promise<{
       // Must not block reminders and the other tasks below
       errors.push(completeError instanceof Error ? completeError.message : 'Unknown error');
       console.error('Failed to mark bookings as completed:', completeError);
+    }
+
+    // 1a'. Online payments nobody finished: ask Paymove, then mark paid or failed
+    try {
+      payments = await processPendingPayments();
+      console.log('Pending payments processed:', payments);
+    } catch (paymentError) {
+      // Must not block reminders and the other tasks below
+      errors.push(paymentError instanceof Error ? paymentError.message : 'Unknown error');
+      console.error('Failed to process pending payments:', paymentError);
     }
 
     // 1b. Purge old webhook idempotency records (keep 2 days)
@@ -78,7 +91,7 @@ export async function runScheduledTasks(): Promise<{
     console.error('Scheduler error:', error);
   }
 
-  return { locksCleanedUp, remindersSent, slotsGenerated, bookingsCompleted, waitlist, errors };
+  return { locksCleanedUp, remindersSent, slotsGenerated, bookingsCompleted, waitlist, payments, errors };
 }
 
 /**

@@ -81,6 +81,8 @@ export type BotPayload =
   | `STAFF_${string}` // id is a staff UUID, or the literal 'ANY' for "no preference"
   | `SLOT_${string}`
   | 'CONFIRM_BOOKING'
+  | `PAY_NOW_${string}` // id is a slot UUID: book and pay online
+  | `PAY_ONSITE_${string}` // id is a slot UUID: book, pay at the salon
   | 'BOOK_MANAGE'
   | `CANCEL_BOOKING_${string}`
   | 'MORE_SLOTS'
@@ -103,6 +105,12 @@ export function parsePayload(payload: string): {
   }
   if (payload.startsWith('SLOT_')) {
     return { type: 'SLOT', id: payload.replace('SLOT_', '') };
+  }
+  if (payload.startsWith('PAY_NOW_')) {
+    return { type: 'PAY_NOW', id: payload.replace('PAY_NOW_', '') };
+  }
+  if (payload.startsWith('PAY_ONSITE_')) {
+    return { type: 'PAY_ONSITE', id: payload.replace('PAY_ONSITE_', '') };
   }
   if (payload.startsWith('DAYS_')) {
     return { type: 'DAYS', id: payload.replace('DAYS_', '') };
