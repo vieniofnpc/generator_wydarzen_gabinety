@@ -367,8 +367,13 @@ function prepNotesBlock(service: { prep_notes?: string | null }): string {
   return notes ? `\n📝 Przed wizytą:\n${notes}\n` : '';
 }
 
+/** Messenger limit for the text of a button-template message */
+const BUTTON_TEMPLATE_TEXT_LIMIT = 640;
+
 /**
- * Sends booking confirmation card
+ * Sends the booking confirmation as ONE message: summary + confirmation + buttons
+ * (calendar, reschedule, cancel). Prep notes (up to 1000 chars) go into the same
+ * message when they fit the 640-char limit; otherwise they follow as one extra text.
  */
 export async function sendBookingConfirmation(
   accessToken: string,
@@ -384,61 +389,38 @@ export async function sendBookingConfirmation(
     endTime: new Date(booking.slot.end_time),
   });
 
-  // Send text confirmation first
-  const confirmationText = `Super! Twoja wizyta została potwierdzona ✨\n\n` +
+  const summary =
+    `Super! Twoja wizyta została potwierdzona ✨\n\n` +
     `📍 ${tenant.name}\n` +
     `💅 ${booking.slot.service.name}\n` +
     staffLine(booking) +
     `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n` +
     (tenant.address ? `📍 ${tenant.address}\n` : '') +
-    (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : '') +
-    prepNotesBlock(booking.slot.service);
+    (tenant.google_maps_link ? `🗺️ ${tenant.google_maps_link}\n` : '');
 
-  await sendMessage(accessToken, psid, { text: confirmationText });
+  const notes = prepNotesBlock(booking.slot.service);
+  const notesFit = (summary + notes).trimEnd().length <= BUTTON_TEMPLATE_TEXT_LIMIT;
+  const text = (notesFit ? summary + notes : summary).trimEnd();
 
-  // Send card with buttons
-  const cardMessage: MessageContent = {
+  await sendMessage(accessToken, psid, {
     attachment: {
       type: 'template',
       payload: {
-        template_type: 'generic',
-        elements: [
-          {
-            title: 'Potwierdzenie wizyty ✨',
-            subtitle: `${booking.slot.service.name} | ${formatSlotForMessenger(booking.slot.start_time)}`,
-            buttons: [
-              {
-                type: 'web_url',
-                url: calendarUrl,
-                title: '📆 Dodaj do kalendarza',
-              },
-              {
-                type: 'postback',
-                title: '🔄 Zmień termin',
-                payload: `RESCHEDULE_${booking.id}`,
-              },
-              {
-                type: 'postback',
-                title: '❌ Odwołaj',
-                payload: `CANCEL_BOOKING_${booking.id}`,
-              },
-            ],
-          },
+        template_type: 'button',
+        text,
+        buttons: [
+          { type: 'web_url', url: calendarUrl, title: '📆 Dodaj do kalendarza' },
+          { type: 'postback', title: '🔄 Zmień termin', payload: `RESCHEDULE_${booking.id}` },
+          { type: 'postback', title: '❌ Odwołaj', payload: `CANCEL_BOOKING_${booking.id}` },
         ],
       },
     },
-  };
-
-  await sendMessage(accessToken, psid, cardMessage);
-
-  // Offer another booking
-  await sendMessage(accessToken, psid, {
-    text: 'Chcesz zarezerwować kolejny zabieg? 💅',
-    quick_replies: [
-      { content_type: 'text', title: '💅 Kolejny zabieg', payload: 'BOOK_START' },
-      { content_type: 'text', title: '👌 To wszystko', payload: 'BOOK_DONE' },
-    ],
   });
+
+  // Long prep notes do not fit next to the buttons: one extra message, never dropped
+  if (notes && !notesFit) {
+    await sendMessage(accessToken, psid, { text: notes.trim() });
+  }
 }
 
 /**
@@ -1065,12 +1047,9 @@ export async function sendPaymentSuccess(
   const amount = booking.payment_amount_grosze
     ? ` (${formatPricePln(booking.payment_amount_grosze)})`
     : '';
+  // Short on purpose: the visit details were in the confirmation a moment ago
   await sendMessage(accessToken, psid, {
-    text:
-      `Płatność${amount} została przyjęta ✅\n\n` +
-      `💅 ${booking.slot.service.name}\n` +
-      `📅 ${formatSlotForMessenger(booking.slot.start_time)}\n\n` +
-      `Do zobaczenia!`,
+    text: `Płatność${amount} za wizytę ${formatSlotForMessenger(booking.slot.start_time)} została przyjęta ✅`,
   });
 }
 
