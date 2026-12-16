@@ -105,9 +105,17 @@ retrofitowania pozniej.
    wystawienia opinii na Google/FB — jeden z najtanszych kanalow pozyskiwania nowych
    klientek dla lokalnego biznesu.
 
-5. **Lekki profil klientki (notatki, tagi, licznik wizyt/no-show).**
-   Nie lamie zasady "brak kont klientek" — to dane widoczne tylko dla wlascicielki
+5. **Lekki profil klientki (notatki, tagi, licznik wizyt/no-show).** — ✅ ZREALIZOWANE (2026-12-16)
+   Nie lamie zasady "brak kont klientek" — to dane widoczne tylko dla salonu
    (np. "alergia na...", "VIP", "3. wizyta"). Maly koszt, duza wartosc percepcyjna.
+
+   Wdrozone: migracja 018 (`customer_notes`, `customer_tags`), trasy `/api/v1/customers`,
+   rozbudowany `customer.service.ts`, strona `/customers` oraz panel boczny profilu
+   (`components/customers/`) otwierany takze z listy wizyt i kalendarza. Liczniki
+   (odbyte, nieobecnosci, odwolane, nadchodzace) wynikaja z `bookings.status`,
+   bez nowych kolumn. Notatki to lista wpisow z data, tagi sa wlasne salonu
+   (bez wzgledu na wielkosc liter). Poza zakresem: laczenie profili tej samej osoby
+   z roznymi PSID, role pracownikow (panel ma jedno konto salonu).
 
 6. **Wizard onboardingowy.**
    Skoro produkt jest pre-launch, czas aktywacji (signup → pierwszy zywy post z

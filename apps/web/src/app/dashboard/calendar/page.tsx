@@ -20,8 +20,10 @@ import {
   Textarea,
   Checkbox,
   Badge,
+  Anchor,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
+import { CustomerDrawer } from '@/components/customers/CustomerDrawer';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -66,6 +68,7 @@ export default function CalendarPage() {
   const today = dayjs();
   const [currentMonth, setCurrentMonth] = useState(() => today.startOf('month'));
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
+  const [profileCustomerId, setProfileCustomerId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [notifyCustomer, setNotifyCustomer] = useState(true);
   const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
@@ -409,7 +412,14 @@ export default function CalendarPage() {
                 </Group>
                 <Group gap="xs">
                   <IconUser size={16} />
-                  <Text size="sm">{selectedBooking.customer.first_name}</Text>
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="sm"
+                    onClick={() => setProfileCustomerId(selectedBooking.customer_id)}
+                  >
+                    {selectedBooking.customer.first_name}
+                  </Anchor>
                 </Group>
                 <Group gap="xs">
                   <IconScissors size={16} />
@@ -502,6 +512,8 @@ export default function CalendarPage() {
           </Stack>
         )}
       </Modal>
+
+      <CustomerDrawer customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
     </Container>
   );
 }

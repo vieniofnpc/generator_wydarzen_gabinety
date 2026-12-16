@@ -23,6 +23,7 @@ import {
   Paper,
   SegmentedControl,
   ActionIcon,
+  Anchor,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -37,6 +38,7 @@ import {
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import dayjs from 'dayjs';
+import { CustomerDrawer } from '@/components/customers/CustomerDrawer';
 import 'dayjs/locale/pl';
 
 dayjs.locale('pl');
@@ -79,6 +81,7 @@ export default function BookingsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('CONFIRMED');
   const [cancelModalOpened, { open: openCancelModal, close: closeCancelModal }] = useDisclosure(false);
   const [selectedBooking, setSelectedBooking] = useState<any | null>(null);
+  const [profileCustomerId, setProfileCustomerId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [notifyCustomer, setNotifyCustomer] = useState(true);
 
@@ -242,7 +245,14 @@ export default function BookingsPage() {
                     <Table.Td>
                       <Group gap="xs">
                         <IconUser size={14} />
-                        {booking.customer.first_name}
+                        <Anchor
+                          component="button"
+                          type="button"
+                          size="sm"
+                          onClick={() => setProfileCustomerId(booking.customer_id)}
+                        >
+                          {booking.customer.first_name}
+                        </Anchor>
                         {booking.customer_no_shows > 0 && (
                           <Badge color="orange" variant="outline" size="xs">
                             nieobecności: {booking.customer_no_shows}
@@ -351,6 +361,8 @@ export default function BookingsPage() {
           </Group>
         </Stack>
       </Modal>
+
+      <CustomerDrawer customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
     </Container>
   );
 }

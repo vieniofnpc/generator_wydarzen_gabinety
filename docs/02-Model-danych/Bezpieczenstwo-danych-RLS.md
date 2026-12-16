@@ -13,7 +13,7 @@ Każda tabela domenowa zawiera kolumnę `tenant_id`. Izolacja danych między sal
 1. **Row-Level Security (RLS) w Supabase** — polityki SQL ograniczające wiersze widoczne dla danego `auth.uid()`.
 2. **Filtrowanie w warstwie serwisów backendu** (`apps/api/src/services/*`) — każda funkcja przyjmuje `tenantId` jako pierwszy argument i dokłada `.eq('tenant_id', tenantId)` do zapytań Supabase.
 
-RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, (od migracji 005) `staff`, `staff_services`, (od migracji 007) `schedule_templates`, `schedule_exceptions`, (od migracji 009) `waitlist_entries` (polityka „Users can manage own tenant waitlist”) oraz (od migracji 008) `post_templates` (globalne, odczyt dla zalogowanych, zapis tylko przez klucz serwisowy) i `processed_webhook_events` (bez polityk, dostęp wyłącznie przez klucz serwisowy).
+RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, (od migracji 005) `staff`, `staff_services`, (od migracji 007) `schedule_templates`, `schedule_exceptions`, (od migracji 009) `waitlist_entries` (polityka „Users can manage own tenant waitlist”), (od migracji 018) `customer_notes` i `customer_tags` (polityki „Users can manage own tenant customer_notes” / „…customer_tags”, wzorzec po `tenant_id`) oraz (od migracji 008) `post_templates` (globalne, odczyt dla zalogowanych, zapis tylko przez klucz serwisowy) i `processed_webhook_events` (bez polityk, dostęp wyłącznie przez klucz serwisowy).
 
 ## Wzorzec polityk RLS
 
@@ -96,6 +96,10 @@ Dodatkowo idempotencja: `claimWebhookEvent` atomowo wstawia klucz zdarzenia do t
 1. Anuluje wszystkie aktywne rezerwacje klientki i zwalnia powiązane sloty.
 2. Usuwa rekord `customer_state`.
 3. Anonimizuje wpisy `activity_log` (czyści `customer_id` i `details`, ustawia `{ anonymized: true }`).
-4. Usuwa rekord `customers`.
+4. Usuwa rekord `customers`; kaskadowo znikają jej rezerwacje, wpisy listy oczekujących oraz notatki i tagi profilu (`customer_notes`, `customer_tags`, `ON DELETE CASCADE`).
+
+Z panelu wywołuje to `DELETE /api/v1/customers/:id` (przycisk „Usuń profil klientki” z potwierdzeniem). Klientka nie dostaje wiadomości o odwołaniu jej nadchodzących wizyt.
+
+Notatki profilu to zwykły tekst widoczny dla każdego z dostępem do panelu; nie ma osobnych zabezpieczeń dla danych wrażliwych (np. alergii).
 
 Retencja logów aktywności: `activity.service.ts::cleanupOldLogs` usuwa wpisy starsze niż `DATA_RETENTION_MONTHS` (domyślnie 12 miesięcy).

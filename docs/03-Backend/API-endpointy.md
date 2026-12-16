@@ -110,6 +110,23 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 | POST | `/:id/no-show` | Oznacza, że klientka się nie stawiła (`NO_SHOW`). Dozwolone dopiero po rozpoczęciu wizyty (`VISIT_NOT_STARTED`), z `CONFIRMED` lub `COMPLETED`; loguje `BOOKING_NO_SHOW`. Błędy: `ALREADY_NO_SHOW`, `INVALID_STATUS` (np. odwołana), `NOT_FOUND`. |
 | DELETE | `/:id/no-show` | Cofa oznaczenie nieobecności — rezerwacja wraca do `COMPLETED` (`NOT_NO_SHOW`, jeśli nie była oznaczona); loguje `BOOKING_NO_SHOW_REVERTED`. |
 
+## `/api/v1/customers` (wymaga auth) — profil klientki
+
+Notatki i tagi widzi tylko salon. Identyfikatory w ścieżce walidowane jako UUID (`VALIDATION_ERROR`); obce lub nieistniejące zasoby dają `404 NOT_FOUND`.
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?search` | Lista klientek: `first_name`, `phone`, `tags` (nazwy), `stats` (`completed`, `no_shows`, `cancelled`, `upcoming`) i `last_visit_at` (ostatnia nieodwołana wizyta). `search` dopasowuje imię (bez względu na wielkość liter) lub cyfry telefonu. Odpowiedź: `{ customers }`. |
+| GET | `/tags` | Tagi już użyte w salonie, od najczęstszych (podpowiedzi). Odpowiedź: `{ tags }`. |
+| GET | `/:id` | Profil: `customer`, `notes` (najnowsze pierwsze), `tags`, `stats` i `bookings` (historia z usługą i pracownicą, od najnowszej). |
+| POST | `/:id/notes` | Dodaje notatkę (`body`, 1–2000 znaków); `201` z `{ note }`. |
+| DELETE | `/:id/notes/:noteId` | Usuwa notatkę. |
+| POST | `/:id/tags` | Dodaje tag (`name`, 1–30 znaków, białe znaki ściśnięte). Istniejący tag o tej samej nazwie (bez względu na wielkość liter) jest zwracany bez duplikatu; `TOO_MANY_TAGS` powyżej 10 tagów. `201` z `{ tag }`. |
+| DELETE | `/:id/tags/:tagId` | Usuwa tag. |
+| DELETE | `/:id` | Usuwa klientkę (RODO, patrz [[Bezpieczenstwo-danych-RLS]]): anuluje jej aktywne rezerwacje, zwalnia sloty, kasuje profil. Bez powiadomienia klientki. |
+
+Nieobecność oznacza się istniejącymi endpointami `POST` / `DELETE /bookings/:id/no-show`. Logika: `customer.service.ts` ([[Warstwa-serwisow-i-middleware]]).
+
 ## `/api/v1/waitlist` (wymaga auth) — lista oczekujących
 
 | Metoda | Ścieżka | Opis |
