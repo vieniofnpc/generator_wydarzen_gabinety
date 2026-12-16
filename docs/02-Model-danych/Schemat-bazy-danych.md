@@ -43,7 +43,8 @@ tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
 | `address` | VARCHAR(500) | Adres salonu |
 | `google_maps_link` | VARCHAR(500) | Link do lokalizacji |
 | `timezone` | VARCHAR(50), default `Europe/Warsaw` | |
-| `settings` | JSONB | Ustawienia powiadomień, treści wiadomości, wyświetlania (patrz niżej) |
+| `phone` | VARCHAR(30), nullable | Telefon kontaktowy salonu, który bot podaje, gdy nie ma wolnych terminów (migracja 009; walidowany jako polski numer w `PATCH /tenant`) |
+| `settings` | JSONB | Ustawienia powiadomień, treści wiadomości, wyświetlania, grafiku i płatności (patrz niżej) |
 | `is_test_mode` | BOOLEAN | Tryb testowy salonu |
 | `created_at` | TIMESTAMPTZ | |
 
@@ -53,11 +54,14 @@ Struktura `settings` (typ `TenantSettings`):
   "notifications": { "confirmation": true, "reminder24h": true, "reminder2h": false, "postVisit": false },
   "copy": { "welcomeMessage": "...", "confirmationMessage": "...", "reminderMessage": "...", "cancellationMessage": "..." },
   "display": { "showPrices": true, "maxActiveBookings": 3, "bookingHorizonDays": 30 },
-  "scheduling": { "generationHorizonWeeks": 8 }
+  "scheduling": { "generationHorizonWeeks": 8 },
+  "payments": { "enabled": false, "iban": "PL…", "holderName": "…" }   // opcjonalna sekcja
 }
 ```
 
 `scheduling.generationHorizonWeeks` — dodane w migracji 007 (backfill istniejących wierszy na `8`); jak daleko w przód CRON auto-generuje sloty z `schedule_templates` (patrz niżej). Edytowalne w panelu (`/settings`, `PATCH /tenant/scheduling`).
+
+`payments` — opcjonalna płatność online przed wizytą (Paymove). Sekcja jest opcjonalna i nie ma backfillu: jej brak oznacza „wyłączone”. `iban` (`PL` + 26 cyfr, bez spacji) to konto salonu, na które trafiają jego wpłaty. Edytowalne w panelu (`/settings`, `PATCH /tenant/payments`). Patrz [[Platnosci-online-Paymove]].
 
 ### `users` (właścicielki)
 
@@ -78,6 +82,7 @@ Struktura `settings` (typ `TenantSettings`):
 | `psid` | VARCHAR(50) | Messenger Page-Scoped ID, unikalny w ramach tenanta (`UNIQUE(tenant_id, psid)`) |
 | `first_name` | VARCHAR(100) | Z profilu Messenger |
 | `phone`, `email` | nullable | Uzupełniane opcjonalnie |
+| `last_message_at` | TIMESTAMPTZ NOT NULL, default `now()` | Ostatnia wiadomość klientki do strony (migracja 009), odnawiana przy każdym zdarzeniu od niej (`touchCustomerWindow`). Messenger pozwala pisać pierwszym tylko do 24 h od niej, więc od tego zależą wiadomości proaktywne i lista oczekujących |
 | `created_at` | TIMESTAMPTZ | |
 
 ### `services` (zabiegi)
@@ -143,6 +148,10 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `slot_id` | UUID FK → slots | |
 | `status` | ENUM `CONFIRMED`/`COMPLETED`/`NO_SHOW`/`CANCELLED` | `CONFIRMED` → `COMPLETED` automatycznie (cron, po `slots.end_time`); `NO_SHOW` (klientka się nie stawiła) oznacza ręcznie salon, można cofnąć do `COMPLETED`; `CANCELLED` jest końcowy. `COMPLETED` i `NO_SHOW` nie da się odwołać. Wartości dodane w migracji 013, backfill w 014 |
 | `created_at`, `cancelled_at` | TIMESTAMPTZ | |
+| `payment_status` | VARCHAR(10), `NOT NULL`, default `NONE`, CHECK (`NONE`/`PENDING`/`PAID`/`FAILED`) | Status płatności online (migracja 017), niezależny od `status`. `NONE` = bez płatności online. `PAID` jest ostateczny. Patrz [[Platnosci-online-Paymove]] |
+| `payment_amount_grosze` | INTEGER, CHECK `> 0`, nullable | Kwota płatności w groszach (cała cena usługi) |
+| `payment_hash` | VARCHAR(64), nullable | 10-znakowy hash płatności nadany przez Paymove (z `redirectUrl`), do odpytywania o status; `externalId` płatności to `bookings.id` |
+| `payment_started_at`, `payment_paid_at` | TIMESTAMPTZ, nullable | Rozpoczęcie i opłacenie płatności; częściowy indeks `idx_bookings_payment_pending` na `payment_started_at` dla `payment_status = 'PENDING'` (cron) |
 
 ### `customer_state` (stan rozmowy bota)
 
@@ -196,6 +205,28 @@ Używane też do **deduplikacji przypomnień** (sprawdzenie czy `REMINDER_SENT` 
 | `created_at` | TIMESTAMPTZ | |
 
 Zapis wyjątku (`schedule-template.service.ts::createScheduleException`) kasuje istniejące sloty `FREE` w zakresie/dla pracownika i blokuje operację, jeśli w zakresie są już sloty `CONFIRMED`.
+
+### `waitlist_entries` (lista oczekujących, migracja 009)
+
+Zapisy klientek na powiadomienie o wolnym terminie; powiadomienie obowiązuje tylko w oknie 24 h od ostatniej wiadomości klientki (`customers.last_message_at`). Obsługa: `waitlist.service.ts` ([[Warstwa-serwisow-i-middleware]]).
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants, `ON DELETE CASCADE` | |
+| `customer_id` | UUID FK → customers, `ON DELETE CASCADE` | |
+| `psid` | VARCHAR(100) | PSID klientki (do wysyłki) |
+| `service_id` | UUID FK → services, nullable, `ON DELETE CASCADE` | `NULL` = dowolny zabieg |
+| `staff_id` | UUID FK → staff, nullable, `ON DELETE SET NULL` | `NULL` = bez preferencji pracownicy |
+| `status` | VARCHAR(20), CHECK, default `WAITING` | `WAITING` → `NOTIFIED` (cron znalazł termin) lub `EXPIRED` (okno 24 h minęło); salon może ręcznie ustawić `CONTACTED` / `CANCELLED` |
+| `window_warning_sent_at`, `notified_at`, `closed_at` | TIMESTAMPTZ, nullable | Ostrzeżenie po 23 h (wysyłane raz), powiadomienie o terminie, zamknięcie wpisu |
+| `created_at` | TIMESTAMPTZ | |
+
+Częściowy unikalny indeks `idx_waitlist_unique_waiting` dopuszcza jeden wpis `WAITING` na klientkę + zabieg + pracownicę (`NULL` traktowany jak wspólna wartość). RLS: polityka „Users can manage own tenant waitlist”.
+
+### `processed_webhook_events` (idempotencja webhooka FB, migracja 008)
+
+Jedna kolumna `event_id` (unikalny klucz zdarzenia) plus `created_at`; `claimWebhookEvent` wstawia do niej klucz `<pageId>:<psid>:<mid|timestamp>`, a duplikat odrzuca. Czyszczona przez cron (wpisy starsze niż 2 dni). RLS włączone bez polityk: dostęp tylko przez klucz serwisowy.
 
 ### `post_templates` (szablony postów, migracja 003)
 

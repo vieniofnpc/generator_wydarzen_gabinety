@@ -51,7 +51,15 @@ retrofitowania pozniej.
 
 ## Tier 1 — najwyzszy zwrot, realne do zrobienia przed/tuz po starcie
 
-1. **Zadatek / przedplata przy rezerwacji (redukcja no-show).**
+1. **Zadatek / przedplata przy rezerwacji (redukcja no-show).** — ✅ ZREALIZOWANE (2026-12-16), w zmienionej formie
+
+   Wdrozone jako **opcjonalna platnosc calej ceny uslugi przed wizyta** przez Paymove
+   (nie zadatek): salon wlacza ja w ustawieniach z wlasnym IBAN-em, klientka wybiera
+   „Zapłać teraz” lub „Na miejscu”, rezerwacja powstaje zawsze. Migracja 017,
+   `payment.service.ts`, `lib/paymove.ts`, `POST /webhook/paymove`. Dziala na sandboxie;
+   produkcja Paymove i zwroty nie sa jeszcze zrobione. Opis: [[Platnosci-online-Paymove]].
+   Ponizej pierwotna propozycja (zapis kontekstu decyzji):
+
    To *the* killer feature w tej branzy — Fresha zbudowalo caly model biznesowy
    wokol tego. Nawet prosta integracja Przelewy24/BLIK z malym zadatkiem na etapie
    `CONFIRMATION` rozwiazuje glowny bol wlascicielek: klientki, ktore nie przychodza
@@ -160,4 +168,18 @@ Do rozstrzygniecia przy planowaniu wdrozenia:
 - Ktory punkt z Tier 0/1 wdrazamy najpierw?
 - Model danych dla multi-pracownik — pelny projekt schematu (tabele, RLS, wplyw na
   bota) przed implementacja.
-- Wybor dostawcy platnosci do zadatkow (Przelewy24 / Stripe / BLIK bezposrednio).
+- ~~Wybor dostawcy platnosci~~ — rozstrzygniete 2026-12-16: Paymove, platnosc przed wizyta
+  opcjonalna (patrz pozycja 1 w Tier 1).
+
+---
+
+## TODO (odlozone, bez przypominania)
+
+- **Prosba o opinie po wizycie** — porzucona na teraz (2026-12-16); po `COMPLETED`, okno 24 h
+  lub Utility.
+- **Platnosci Paymove na produkcji** — dzis dziala tylko sandbox. Przejscie wymaga nowego
+  klucza `sk_live_`, produktu i webhooka w srodowisku produkcyjnym (osobny sekret), potem
+  `PAYMOVE_ENV=production` w Vercel (projekt `slotbot-api`). Opis: [[Platnosci-online-Paymove]].
+- **Panel Meta (na koniec developmentu):** zweryfikowac e-mail kontaktowy aplikacji, dodac
+  App Domains `slotbot.pl`, zrotowac `FB_VERIFY_TOKEN` (byl w czacie) i zaktualizowac w
+  Vercel i Meta.

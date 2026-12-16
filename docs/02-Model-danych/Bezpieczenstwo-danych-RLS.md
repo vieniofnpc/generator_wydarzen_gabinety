@@ -13,7 +13,7 @@ Każda tabela domenowa zawiera kolumnę `tenant_id`. Izolacja danych między sal
 1. **Row-Level Security (RLS) w Supabase** — polityki SQL ograniczające wiersze widoczne dla danego `auth.uid()`.
 2. **Filtrowanie w warstwie serwisów backendu** (`apps/api/src/services/*`) — każda funkcja przyjmuje `tenantId` jako pierwszy argument i dokłada `.eq('tenant_id', tenantId)` do zapytań Supabase.
 
-RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, (od migracji 005) `staff`, `staff_services`, oraz (od migracji 007) `schedule_templates`, `schedule_exceptions`.
+RLS jest włączone na: `tenants`, `users`, `customers`, `services`, `slots`, `bookings`, `customer_state`, `activity_log`, `generated_posts`, (od migracji 005) `staff`, `staff_services`, (od migracji 007) `schedule_templates`, `schedule_exceptions`, (od migracji 009) `waitlist_entries` (polityka „Users can manage own tenant waitlist”) oraz (od migracji 008) `post_templates` (globalne, odczyt dla zalogowanych, zapis tylko przez klucz serwisowy) i `processed_webhook_events` (bez polityk, dostęp wyłącznie przez klucz serwisowy).
 
 ## Wzorzec polityk RLS
 
@@ -75,9 +75,13 @@ Token `fb_access_token` jest **zawsze** szyfrowany przed zapisem (`tenant.servic
 
 - Sprawdza nagłówek `x-hub-signature-256` względem HMAC-SHA256 liczonego z surowego body i `FB_APP_SECRET`.
 - Porównanie stałoczasowe (`crypto.timingSafeEqual`), żeby uniknąć timing attack.
-- Endpoint webhooka jest jedynym, który wymaga dostępu do **surowego body** żądania — obsłużone przez customowy content-type parser w `index.ts` (zapisuje `rawBody` na żądaniu przed parsowaniem JSON).
+- Endpoint webhooka jest jedynym, który wymaga dostępu do **surowego body** żądania — obsłużone przez customowy content-type parser w `app.ts` (zapisuje `rawBody` na żądaniu przed parsowaniem JSON). Z tego samego `rawBody` korzysta webhook Paymove.
 
-Dodatkowo idempotencja: `isMessageProcessed`/`markMessageProcessed` — zbiór ID przetworzonych wiadomości w pamięci (max 10 000 wpisów, czyszczony w połowie po przekroczeniu limitu), zapobiega podwójnemu przetworzeniu przy retry ze strony Facebooka.
+Dodatkowo idempotencja: `claimWebhookEvent` atomowo wstawia klucz zdarzenia do tabeli `processed_webhook_events` (unikalny `event_id`; naruszenie unikalności = duplikat z retry Facebooka, zdarzenie jest pomijane). Stan jest w bazie, więc deduplikacja działa między instancjami serverless; wpisy starsze niż 2 dni czyści cron.
+
+## Walidacja webhooka Paymove
+
+`POST /webhook/paymove` weryfikuje podpis w samym handlerze (`lib/paymove.ts::verifyWebhookSignature`): nagłówek `X-Paymove-Signature` (`t=<unix>,v1=<base64>`), HMAC-SHA256 z `"{t}.{surowe body}"` i `PAYMOVE_WEBHOOK_SECRET`, porównanie `timingSafeEqual`, odrzucenie zdarzeń starszych niż 300 s (ochrona przed powtórzeniem). Przekierowanie klientki z powrotem do czatu nie jest dowodem płatności; tylko zweryfikowany webhook (lub odpytanie statusu przez cron) zmienia `payment_status`. Szczegóły: [[Platnosci-online-Paymove]].
 
 ## Nagłówki bezpieczeństwa i rate limiting
 

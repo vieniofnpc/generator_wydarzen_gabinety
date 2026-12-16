@@ -6,7 +6,7 @@ tags: [backend, serwisy, middleware]
 
 Logika biznesowa backendu żyje w `apps/api/src/services/*.service.ts` — trasy (`routes/*.routes.ts`) są cienkie i tylko walidują wejście (Zod) oraz wywołują odpowiednie funkcje serwisowe.
 
-Zobacz też: [[API-endpointy]], [[Schemat-bazy-danych]], [[Bezpieczenstwo-danych-RLS]]
+Zobacz też: [[Platnosci-online-Paymove]], [[API-endpointy]], [[Schemat-bazy-danych]], [[Bezpieczenstwo-danych-RLS]]
 
 ## `tenant.service.ts`
 
@@ -15,6 +15,7 @@ Zobacz też: [[API-endpointy]], [[Schemat-bazy-danych]], [[Bezpieczenstwo-danych
 - `connectFacebookPage` / `disconnectFacebookPage` — zapis/czyszczenie zaszyfrowanego tokenu strony.
 - `updateNotificationSettings` — scalanie (merge) częściowej aktualizacji ustawień powiadomień z istniejącymi.
 - `updateSchedulingSettings` *(dodane 2026-08-03)* — analogiczny merge dla `settings.scheduling` (`generationHorizonWeeks`), używany przez cykliczne szablony grafiku.
+- `updatePaymentSettings` *(2026-12-16)* — zapis `settings.payments` (`enabled`, `iban`, `holderName`); walidację (IBAN, konfiguracja Paymove) robi trasa `PATCH /tenant/payments`.
 
 ## `service.service.ts` (zabiegi)
 
@@ -72,6 +73,26 @@ Struktura CRUD analogiczna do `staff.service.ts` (soft-delete/restore/permanent-
 - **`markBookingNoShow` / `revertBookingNoShow`** — ręczne oznaczenie nieobecności (dopiero gdy `slot.start_time` minął; z `CONFIRMED` lub `COMPLETED`) i jego cofnięcie do `COMPLETED`. Logują `BOOKING_NO_SHOW` / `BOOKING_NO_SHOW_REVERTED`; zmiana statusu jest warunkowa (`.eq('status', <poprzedni>)`), więc równoległa zmiana nie zostanie nadpisana.
 - `getBookings` dokleja do każdej rezerwacji `customer_no_shows` (liczba nieobecności klientki). `getTodayBookings` zwraca rezerwacje `CONFIRMED`, `COMPLETED` i `NO_SHOW` (nie odwołane).
 
+## `payment.service.ts` (płatności online, 2026-12-16)
+
+Opcjonalna płatność Paymove za rezerwację; pełny opis przepływu, statusów i konfiguracji: [[Platnosci-online-Paymove]].
+
+- `getPaymentAmountGrosze(service)` / `isPaymentOffered(tenant, service)` — czy bot ma zaproponować płatność (włączona w salonie, poprawny IBAN, Paymove skonfigurowany, usługa z ceną); cena przeliczana na grosze z zaokrągleniem (`toGrosze`).
+- `startBookingPayment(tenant, booking)` — tworzy płatność w Paymove (`externalId` = id rezerwacji, IBAN salonu w każdej płatności) i zapisuje `payment_status = PENDING`; zwraca link albo `null`, gdy Paymove zawiedzie (rezerwacja zostaje bez płatności online).
+- `handlePaymentCompleted(bookingId)` / `handlePaymentFailed(bookingId)` — atomowe, idempotentne przejścia `PENDING`/`FAILED` → `PAID` oraz `PENDING` → `FAILED` (`PAID` nie da się nadpisać) wraz z wiadomością do klientki; błąd wysyłki wiadomości nie psuje przetwarzania webhooka. Nie logują do `activity_log`, bo nowe wartości enuma `activity_action` wymagałyby osobnej migracji.
+- `processPendingPayments()` — krok crona rozstrzygający płatności `PENDING` starsze niż 15 min (pyta Paymove o status; po 15 min bez płatności `FAILED`).
+
+`lib/paymove.ts` to cienki klient HTTP bez SDK: `createPayment`, `getPaymentStatus`, `verifyWebhookSignature`, `toGrosze`, `isValidPolishIban`, `isPaymoveConfigured`.
+
+## `waitlist.service.ts` (lista oczekujących)
+
+„Powiadom mnie o wolnych terminach”: klientka zapisuje się, gdy nie ma wolnych terminów (payload `WAITLIST_JOIN_<id>`). Ponieważ Messenger pozwala pisać pierwszym tylko w oknie 24 h od ostatniej wiadomości klientki (patrz [[Integracja-Facebook-Messenger]]), cały mechanizm jest związany z tym oknem: powiadomienie wychodzi tylko w oknie, po 23 h (`WAITLIST_WARNING_AFTER_HOURS`) klientka dostaje ostrzeżenie, a po 24 h wpis wygasa (salon nadal go widzi).
+
+- `touchCustomerWindow(tenantId, psid)` — ustawia `customers.last_message_at = now()`; wołane na początku obsługi każdego zdarzenia od klientki i przy zapisie na listę.
+- `joinWaitlist(tenantId, customerId, psid, serviceId, staffId)` — dodaje wpis `WAITING` albo odświeża istniejący tej klientki dla tego samego zabiegu (`serviceId = null` = dowolny zabieg; pracownica jest przy odświeżaniu celowo pomijana, bo ponowny zapis z ostrzeżenia niesie tylko zabieg) i zeruje `window_warning_sent_at`. Zwraca koniec okna (`windowEnd`).
+- `getWaitlist(tenantId, status?)` / `updateWaitlistStatus(tenantId, entryId, 'CONTACTED' | 'CANCELLED')` — dla panelu salonu (trasy `waitlist.routes.ts`, prefiks `/waitlist`): lista do 200 wpisów z klientką, zabiegiem, pracownicą i `window_expires_at` oraz ręczna zmiana statusu (dozwolona z `WAITING`, `NOTIFIED`, `EXPIRED`).
+- **`processWaitlist()`** — krok crona dla wpisów `WAITING` (do 500 na przebieg, najstarsze pierwsze), dla każdego kolejno: (1) okno zamknięte → `EXPIRED`; (2) jest wolny termin w horyzoncie rezerwacji (jej zabieg lub, dla „dowolnego”, zabieg najwcześniejszego wolnego slotu; tylko aktywne, nieusunięte zabiegi, z filtrem pracownicy, jeśli była wybrana) → zapamiętuje wybór w stanie rozmowy (`setSlotSelection`), wysyła `sendWaitlistSlotsAvailable` i ustawia `NOTIFIED`; (3) brak terminu, a minęły 23 h → jednorazowe `sendWaitlistWindowClosing` (`window_warning_sent_at`). Błąd jednego wpisu nie przerywa pozostałych; wynik: `{ notified, warned, expired }`.
+
 ## `customer.service.ts` (klientki)
 
 - `getCustomerByPsid` / `upsertCustomer` — tworzy klientkę przy pierwszym kontakcie lub aktualizuje `first_name`, jeśli się zmieniło. Loguje `CUSTOMER_CREATED` przy nowym rekordzie.
@@ -89,26 +110,29 @@ Zarządza tabelą `customer_state`. Kluczowe funkcje: `getOrCreateState`, `trans
 
 ## `bot-handler.service.ts` — orkiestrator rozmowy
 
-Główny punkt wejścia: `handleMessengerEvent(pageId, senderPsid, event)`. Mapuje `pageId` → tenant, obsługuje trzy typy zdarzeń (`postback`/`quick_reply`, `optin`, `message`). Pełny opis przepływu, w tym krok wyboru pracownicy (`SELECT_STAFF`): [[Maszyna-stanow-i-przeplyw-rezerwacji]].
+Główny punkt wejścia: `handleMessengerEvent(pageId, senderPsid, event)`. Mapuje `pageId` → tenant, odnawia klientce okno 24 h (`touchCustomerWindow`), obsługuje trzy typy zdarzeń (`postback`/`quick_reply`, `optin`, `message`). Pełny opis przepływu, w tym krok wyboru pracownicy (`SELECT_STAFF`): [[Maszyna-stanow-i-przeplyw-rezerwacji]].
 
 Warto zauważyć: **paginacja slotów** (`slotPagination`) jest trzymana **w pamięci procesu** (`Map<psid, offset>`), a nie w bazie — nie przetrwa restartu/skalowania poziomego serwera. To świadome uproszczenie MVP.
 
 ## `bot-messenger.service.ts` — wysyłka wiadomości
 
-Zbiór funkcji budujących i wysyłających konkretne wiadomości Messenger (powitanie, wybór zabiegu, **wybór pracownicy** (`sendStaffSelection`, dodane 2026-07-20), wybór terminu, potwierdzenie z kartą i przyciskami, lista "moje wizyty", komunikaty błędów, przypomnienia, anulowanie przez salon). Korzysta z `lib/facebook.ts::sendMessage`.
+Zbiór funkcji budujących i wysyłających konkretne wiadomości Messenger (powitanie, wybór zabiegu, **wybór pracownicy** (`sendStaffSelection`, dodane 2026-07-20), wybór terminu, potwierdzenie wizyty w **jednej wiadomości** (szablon przycisków: tekst z podsumowaniem + „Dodaj do kalendarza”, „Zmień termin”, „Odwołaj”; limit tekstu to 640 znaków, więc bardzo długie `prep_notes` idą jako jedna dodatkowa wiadomość), wiadomości płatności (wybór „Zapłać teraz” / „Na miejscu”, link do płatności, przyjęcie i niepowodzenie płatności), lista "moje wizyty", komunikaty błędów, przypomnienia, anulowanie przez salon). Korzysta z `lib/facebook.ts::sendMessage`.
 
 ## `scheduler.service.ts` — zadania CRON
 
 `runScheduledTasks()`:
 1. `cleanupExpiredLocks()` (z `slot.service`), a zaraz po nim `markCompletedBookings()` (z `booking.service`) — zakończone wizyty dostają status `COMPLETED`; wynik w odpowiedzi crona jako `bookingsCompleted`.
+1a. `processPendingPayments()` *(2026-12-16, z `payment.service.ts`)* — rozstrzyga nieopłacone płatności online (patrz [[Platnosci-online-Paymove]]); błąd nie blokuje reszty zadań, wynik w odpowiedzi crona jako `payments`.
+1b. Czyszczenie `processed_webhook_events` — usuwa wpisy idempotencji webhooka FB starsze niż 2 dni.
 2. `sendExpiredLockNotifications()` — **jawny no-op** (udokumentowany w kodzie): `cleanupExpiredLocks()` czyści `locked_by_psid` przy wygaśnięciu blokady, więc nie ma wiarygodnego sposobu odpytania "niedawno wygasłe blokady" bez osobnego śledzenia wygaśnięć (np. przez `activity_log`); logika oparta jest na czyszczeniu blokad i maszynie stanów.
 3. `send24hReminders()` / `send2hReminders()` — znajdują rezerwacje `CONFIRMED`, których `slot.start_time` przypada za ~24h/~2h (okno ±5 minut), sprawdzają flagę w `tenant.settings.notifications`, deduplikują przez `activity_log` (`REMINDER_SENT` + `details.booking_id` + `details.type`), wysyłają przez `sendReminder`: w oknie 24 h od ostatniej wiadomości klientki zwykła wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]).
 4. `generateSlotsFromTemplates()` *(dodane 2026-08-03, z `schedule-template.service.ts`)* — dogenerowuje sloty z cyklicznych szablonów grafiku dla wszystkich tenantów, utrzymując rolling horizon; idempotentne (bezpieczne przy powtarzalnym wywołaniu co 5 minut), błędy per-tenant/szablon nie przerywają reszty. Wynik (`slotsGenerated`) dołączany do odpowiedzi `POST /cron/run`.
+5. `processWaitlist()` *(z `waitlist.service.ts`)* — powiadamia, ostrzega albo wygasza wpisy listy oczekujących (opis wyżej); wynik w odpowiedzi crona jako `waitlist: { notified, warned, expired }`. Błąd w którymś z kroków trafia do `errors` w odpowiedzi crona.
 
 ## Middleware
 
 - **`middleware/auth.ts::requireAuth`** — weryfikacja JWT + wyciągnięcie `tenantId`/`userId` (patrz [[Bezpieczenstwo-danych-RLS]]).
-- **`middleware/webhook.ts`** — walidacja podpisu HMAC webhooka FB + idempotencja wiadomości (in-memory `Set`, limit 10 000 wpisów).
+- **`middleware/webhook.ts`** — walidacja podpisu HMAC webhooka FB (`validateFacebookSignature`) + idempotencja zdarzeń (`claimWebhookEvent`): atomowy insert klucza zdarzenia do tabeli `processed_webhook_events` (unikalny `event_id`), więc deduplikacja działa między instancjami serverless; wpisy starsze niż 2 dni czyści cron. Webhook Paymove weryfikuje podpis we własnym handlerze (`lib/paymove.ts`), nie tym middlewarem.
 
 ## `lib/facebook.ts` — klient Graph API
 

@@ -6,7 +6,7 @@ tags: [backend, api, fastify]
 
 Wszystkie endpointy poza `/health`, `/webhook/*` i `/cron/*` znajdują się pod prefiksem `/api/v1`. Trasy chronione autentykacją wymagają nagłówka `Authorization: Bearer <supabase_jwt>` (patrz [[Bezpieczenstwo-danych-RLS]]).
 
-Zobacz też: [[Warstwa-serwisow-i-middleware]], [[Struktura-aplikacji-web]]
+Zobacz też: [[Warstwa-serwisow-i-middleware]], [[Struktura-aplikacji-web]], [[Platnosci-online-Paymove]]
 
 Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: { code, message, details? } }`.
 
@@ -29,9 +29,10 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/` | Dane własnego tenanta (bez `fb_access_token`, z flagą `fb_connected`). |
-| PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `google_maps_link`, `is_test_mode`). |
+| PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `phone`, `google_maps_link`, `is_test_mode`). `phone` to polski numer telefonu (walidowany `isValidPolishPhone`), pusty ciąg go czyści; bot podaje go klientkom, gdy nie ma wolnych terminów. |
 | PATCH | `/notifications` | Aktualizacja ustawień powiadomień (`confirmation`, `reminder24h`, `reminder2h`, `postVisit`). |
 | PATCH | `/scheduling` | Aktualizacja ustawień grafiku (`generationHorizonWeeks`, 1–26, domyślnie 8) — jak daleko w przód CRON auto-generuje sloty z `schedule_templates`. |
+| PATCH | `/payments` | Ustawienia płatności online (`enabled`, `iban`, `holderName`). IBAN jest normalizowany (bez spacji, wielkie litery) i musi mieć postać `PL` + 26 cyfr; włączenie (`enabled: true`) wymaga IBAN-u, właściciela konta i skonfigurowanego Paymove na serwerze (`400 VALIDATION_ERROR` w przeciwnym razie). Szczegóły: [[Platnosci-online-Paymove]]. |
 | POST | `/facebook/connect` | Podłączenie strony FB: wymiana tokenu na długożyjący, pobranie tokenu strony, zapis (szyfrowany), konfiguracja profilu Messenger (Get Started + menu) i subskrypcja webhooka. |
 | POST | `/facebook/disconnect` | Odłączenie strony FB (czyści `fb_page_id`, `fb_access_token`). |
 
@@ -101,13 +102,22 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/?status&date_from&date_to&customer_id` | Lista rezerwacji z filtrami. `status` to jeden status lub lista po przecinku (`CONFIRMED,COMPLETED,NO_SHOW`); statusy: `CONFIRMED`, `COMPLETED`, `NO_SHOW`, `CANCELLED`. Każda rezerwacja ma `customer_no_shows` — ile razy ta klientka się nie stawiła. |
+| GET | `/?status&date_from&date_to&customer_id` | Lista rezerwacji z filtrami. `status` to jeden status lub lista po przecinku (`CONFIRMED,COMPLETED,NO_SHOW`); statusy: `CONFIRMED`, `COMPLETED`, `NO_SHOW`, `CANCELLED`. Każda rezerwacja ma `customer_no_shows` (ile razy ta klientka się nie stawiła) oraz pola płatności online (`payment_status`: `NONE`/`PENDING`/`PAID`/`FAILED`, `payment_amount_grosze`, `payment_paid_at`). |
 | GET | `/today` | Rezerwacje na dziś. |
 | GET | `/stats` | Statystyki (dzień/tydzień/miesiąc: liczba rezerwacji, zrealizowane, anulowane, nieobecności `no_show`). |
 | GET | `/:id` | Pojedyncza rezerwacja. |
 | POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger: w oknie 24 h wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]). Pole `customer_notified` jest `true` tylko, gdy wiadomość faktycznie wyszła. Odwołać można tylko rezerwację `CONFIRMED` (odbytą lub oznaczoną jako nieobecność — `NOT_CANCELLABLE`). |
 | POST | `/:id/no-show` | Oznacza, że klientka się nie stawiła (`NO_SHOW`). Dozwolone dopiero po rozpoczęciu wizyty (`VISIT_NOT_STARTED`), z `CONFIRMED` lub `COMPLETED`; loguje `BOOKING_NO_SHOW`. Błędy: `ALREADY_NO_SHOW`, `INVALID_STATUS` (np. odwołana), `NOT_FOUND`. |
 | DELETE | `/:id/no-show` | Cofa oznaczenie nieobecności — rezerwacja wraca do `COMPLETED` (`NOT_NO_SHOW`, jeśli nie była oznaczona); loguje `BOOKING_NO_SHOW_REVERTED`. |
+
+## `/api/v1/waitlist` (wymaga auth) — lista oczekujących
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?status` | Wpisy listy oczekujących salonu (do 200, najnowsze pierwsze), opcjonalnie filtr `status` (`WAITING`, `NOTIFIED`, `EXPIRED`, `CANCELLED`, `CONTACTED`). Każdy wpis ma klientkę (`first_name`, `phone`, `last_message_at`), zabieg, pracownicę i `window_expires_at` (koniec okna 24 h, w którym bot może jeszcze do niej pisać). Odpowiedź: `{ entries }`. |
+| PATCH | `/:id` | Ręczna zmiana statusu wpisu: `status` = `CONTACTED` albo `CANCELLED` (dozwolona z `WAITING`, `NOTIFIED`, `EXPIRED`). `404`, gdy wpis nie istnieje lub jest już zamknięty. |
+
+Zapisem klientek zajmuje się bot (payload `WAITLIST_JOIN_<id>`), a powiadomieniami cron; logika: `waitlist.service.ts` ([[Warstwa-serwisow-i-middleware]]).
 
 ## `/api/v1/dashboard` (wymaga auth)
 
@@ -127,12 +137,14 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 
 Szczegóły logiki generowania: [[Generator-postow-facebook]].
 
-## `/webhook` (bez standardowej auth — walidacja podpisu FB)
+## `/webhook` (bez standardowej auth — walidacja podpisu FB / Paymove)
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/webhook/messenger` | Weryfikacja webhooka przez Facebook (`hub.mode`, `hub.verify_token`, `hub.challenge`). |
-| POST | `/webhook/messenger` | Odbiór zdarzeń Messenger (wiadomości, postbacki, quick reply, optin, komentarze). Wymaga poprawnego `x-hub-signature-256`. Odpowiada `EVENT_RECEIVED` natychmiast, przetwarza zdarzenia asynchronicznie. |
+| POST | `/webhook/messenger` | Odbiór zdarzeń Messenger (wiadomości, postbacki, quick reply, optin, komentarze). Wymaga poprawnego `x-hub-signature-256`. Zdarzenia przetwarza przed odpowiedzią `EVENT_RECEIVED` (serverless może zamrozić funkcję po wysłaniu odpowiedzi). |
+
+| POST | `/webhook/paymove` | Zdarzenia płatności Paymove (webhook typu `TRANSACTION`). Wymaga poprawnego nagłówka `X-Paymove-Signature` (HMAC-SHA256, okno 300 s); `COMPLETED` oznacza rezerwację jako opłaconą, `CANCELED`/`ERROR` jako nieopłaconą. Odpowiada `200`; `401` zły podpis, `400` brak konfiguracji, `500` błąd przetwarzania (Paymove ponowi). Szczegóły: [[Platnosci-online-Paymove]]. |
 
 Szczegóły: [[Integracja-Facebook-Messenger]].
 
@@ -140,7 +152,7 @@ Szczegóły: [[Integracja-Facebook-Messenger]].
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/cron/run` | Uruchamia zadania: czyszczenie wygasłych blokad, wysyłka przypomnień 24h/2h, dogenerowanie slotów z cyklicznych szablonów grafiku (rolling horizon). W produkcji wymaga `Authorization: Bearer <CRON_SECRET>`. Wywoływane przez Vercel Cron co 5 minut. |
+| POST | `/cron/run` | Uruchamia zadania: czyszczenie wygasłych blokad, wysyłka przypomnień 24h/2h, dogenerowanie slotów z cyklicznych szablonów grafiku (rolling horizon), rozstrzyganie nieopłaconych płatności online (wynik jako `payments: { paid, failed }`). W produkcji wymaga `Authorization: Bearer <CRON_SECRET>`. Wywoływane przez Vercel Cron co 5 minut. |
 | GET | `/cron/health` | Health check dla crona. |
 
 Szczegóły: [[Uruchomienie-i-wdrozenie]].
