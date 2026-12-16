@@ -43,7 +43,8 @@ tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
 | `address` | VARCHAR(500) | Adres salonu |
 | `google_maps_link` | VARCHAR(500) | Link do lokalizacji |
 | `timezone` | VARCHAR(50), default `Europe/Warsaw` | |
-| `settings` | JSONB | Ustawienia powiadomień, treści wiadomości, wyświetlania (patrz niżej) |
+| `phone` | VARCHAR(30), nullable | Telefon kontaktowy salonu, który bot podaje, gdy nie ma wolnych terminów (migracja 009; walidowany jako polski numer w `PATCH /tenant`) |
+| `settings` | JSONB | Ustawienia powiadomień, treści wiadomości, wyświetlania, grafiku i płatności (patrz niżej) |
 | `is_test_mode` | BOOLEAN | Tryb testowy salonu |
 | `created_at` | TIMESTAMPTZ | |
 
@@ -81,6 +82,7 @@ Struktura `settings` (typ `TenantSettings`):
 | `psid` | VARCHAR(50) | Messenger Page-Scoped ID, unikalny w ramach tenanta (`UNIQUE(tenant_id, psid)`) |
 | `first_name` | VARCHAR(100) | Z profilu Messenger |
 | `phone`, `email` | nullable | Uzupełniane opcjonalnie |
+| `last_message_at` | TIMESTAMPTZ NOT NULL, default `now()` | Ostatnia wiadomość klientki do strony (migracja 009), odnawiana przy każdym zdarzeniu od niej (`touchCustomerWindow`). Messenger pozwala pisać pierwszym tylko do 24 h od niej, więc od tego zależą wiadomości proaktywne i lista oczekujących |
 | `created_at` | TIMESTAMPTZ | |
 
 ### `services` (zabiegi)
@@ -203,6 +205,28 @@ Używane też do **deduplikacji przypomnień** (sprawdzenie czy `REMINDER_SENT` 
 | `created_at` | TIMESTAMPTZ | |
 
 Zapis wyjątku (`schedule-template.service.ts::createScheduleException`) kasuje istniejące sloty `FREE` w zakresie/dla pracownika i blokuje operację, jeśli w zakresie są już sloty `CONFIRMED`.
+
+### `waitlist_entries` (lista oczekujących, migracja 009)
+
+Zapisy klientek na powiadomienie o wolnym terminie; powiadomienie obowiązuje tylko w oknie 24 h od ostatniej wiadomości klientki (`customers.last_message_at`). Obsługa: `waitlist.service.ts` ([[Warstwa-serwisow-i-middleware]]).
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants, `ON DELETE CASCADE` | |
+| `customer_id` | UUID FK → customers, `ON DELETE CASCADE` | |
+| `psid` | VARCHAR(100) | PSID klientki (do wysyłki) |
+| `service_id` | UUID FK → services, nullable, `ON DELETE CASCADE` | `NULL` = dowolny zabieg |
+| `staff_id` | UUID FK → staff, nullable, `ON DELETE SET NULL` | `NULL` = bez preferencji pracownicy |
+| `status` | VARCHAR(20), CHECK, default `WAITING` | `WAITING` → `NOTIFIED` (cron znalazł termin) lub `EXPIRED` (okno 24 h minęło); salon może ręcznie ustawić `CONTACTED` / `CANCELLED` |
+| `window_warning_sent_at`, `notified_at`, `closed_at` | TIMESTAMPTZ, nullable | Ostrzeżenie po 23 h (wysyłane raz), powiadomienie o terminie, zamknięcie wpisu |
+| `created_at` | TIMESTAMPTZ | |
+
+Częściowy unikalny indeks `idx_waitlist_unique_waiting` dopuszcza jeden wpis `WAITING` na klientkę + zabieg + pracownicę (`NULL` traktowany jak wspólna wartość). RLS: polityka „Users can manage own tenant waitlist”.
+
+### `processed_webhook_events` (idempotencja webhooka FB, migracja 008)
+
+Jedna kolumna `event_id` (unikalny klucz zdarzenia) plus `created_at`; `claimWebhookEvent` wstawia do niej klucz `<pageId>:<psid>:<mid|timestamp>`, a duplikat odrzuca. Czyszczona przez cron (wpisy starsze niż 2 dni). RLS włączone bez polityk: dostęp tylko przez klucz serwisowy.
 
 ### `post_templates` (szablony postów, migracja 003)
 

@@ -47,6 +47,7 @@ Migracje SQL leżą w `supabase/migrations/` i są stosowane przez Supabase CLI 
 14. `014_backfill_completed_bookings.sql` — jednorazowo przestawia odbyte rezerwacje (`CONFIRMED` z zakończonym terminem) na `COMPLETED`.
 15. `015_booking_reschedule.sql` — „Zmień termin”: wartość `BOOKING_RESCHEDULED` w `activity_action` i kolumna `customer_state.reschedule_booking_id`.
 16. `016_service_prep_notes.sql` — `services.prep_notes` (informacje dla klientki przed zabiegiem).
+17. `017_booking_payments.sql` — płatności online (Paymove): `bookings.payment_status` (`NONE`/`PENDING`/`PAID`/`FAILED`), `payment_amount_grosze`, `payment_hash`, `payment_started_at`, `payment_paid_at` i częściowy indeks dla płatności `PENDING`. Same kolumny z wartościami domyślnymi, bez nowych wartości enuma.
 
 > **Kolejność wdrożenia:** migracje 013–014 trzeba zastosować **przed** wdrożeniem kodu API z tej zmiany — zapytania o status `COMPLETED` / `NO_SHOW` na bazie bez nowych wartości enuma kończą się błędem.
 

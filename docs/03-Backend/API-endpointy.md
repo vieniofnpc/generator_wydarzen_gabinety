@@ -29,7 +29,7 @@ Format odpowiedzi: `{ success: true, data: ... }` lub `{ success: false, error: 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
 | GET | `/` | Dane własnego tenanta (bez `fb_access_token`, z flagą `fb_connected`). |
-| PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `google_maps_link`, `is_test_mode`). |
+| PATCH | `/` | Aktualizacja danych salonu (`name`, `address`, `phone`, `google_maps_link`, `is_test_mode`). `phone` to polski numer telefonu (walidowany `isValidPolishPhone`), pusty ciąg go czyści; bot podaje go klientkom, gdy nie ma wolnych terminów. |
 | PATCH | `/notifications` | Aktualizacja ustawień powiadomień (`confirmation`, `reminder24h`, `reminder2h`, `postVisit`). |
 | PATCH | `/scheduling` | Aktualizacja ustawień grafiku (`generationHorizonWeeks`, 1–26, domyślnie 8) — jak daleko w przód CRON auto-generuje sloty z `schedule_templates`. |
 | PATCH | `/payments` | Ustawienia płatności online (`enabled`, `iban`, `holderName`). IBAN jest normalizowany (bez spacji, wielkie litery) i musi mieć postać `PL` + 26 cyfr; włączenie (`enabled: true`) wymaga IBAN-u, właściciela konta i skonfigurowanego Paymove na serwerze (`400 VALIDATION_ERROR` w przeciwnym razie). Szczegóły: [[Platnosci-online-Paymove]]. |
@@ -109,6 +109,15 @@ Logika generowania i wyjątków: [[Warstwa-serwisow-i-middleware]].
 | POST | `/:id/cancel` | Anulowanie rezerwacji przez salon (`notify_customer?`, `reason?`) — zwalnia slot, opcjonalnie wysyła powiadomienie Messenger: w oknie 24 h wiadomość `UPDATE`, poza oknem szablon Utility (patrz [[Integracja-Facebook-Messenger]]). Pole `customer_notified` jest `true` tylko, gdy wiadomość faktycznie wyszła. Odwołać można tylko rezerwację `CONFIRMED` (odbytą lub oznaczoną jako nieobecność — `NOT_CANCELLABLE`). |
 | POST | `/:id/no-show` | Oznacza, że klientka się nie stawiła (`NO_SHOW`). Dozwolone dopiero po rozpoczęciu wizyty (`VISIT_NOT_STARTED`), z `CONFIRMED` lub `COMPLETED`; loguje `BOOKING_NO_SHOW`. Błędy: `ALREADY_NO_SHOW`, `INVALID_STATUS` (np. odwołana), `NOT_FOUND`. |
 | DELETE | `/:id/no-show` | Cofa oznaczenie nieobecności — rezerwacja wraca do `COMPLETED` (`NOT_NO_SHOW`, jeśli nie była oznaczona); loguje `BOOKING_NO_SHOW_REVERTED`. |
+
+## `/api/v1/waitlist` (wymaga auth) — lista oczekujących
+
+| Metoda | Ścieżka | Opis |
+|---|---|---|
+| GET | `/?status` | Wpisy listy oczekujących salonu (do 200, najnowsze pierwsze), opcjonalnie filtr `status` (`WAITING`, `NOTIFIED`, `EXPIRED`, `CANCELLED`, `CONTACTED`). Każdy wpis ma klientkę (`first_name`, `phone`, `last_message_at`), zabieg, pracownicę i `window_expires_at` (koniec okna 24 h, w którym bot może jeszcze do niej pisać). Odpowiedź: `{ entries }`. |
+| PATCH | `/:id` | Ręczna zmiana statusu wpisu: `status` = `CONTACTED` albo `CANCELLED` (dozwolona z `WAITING`, `NOTIFIED`, `EXPIRED`). `404`, gdy wpis nie istnieje lub jest już zamknięty. |
+
+Zapisem klientek zajmuje się bot (payload `WAITLIST_JOIN_<id>`), a powiadomieniami cron; logika: `waitlist.service.ts` ([[Warstwa-serwisow-i-middleware]]).
 
 ## `/api/v1/dashboard` (wymaga auth)
 
