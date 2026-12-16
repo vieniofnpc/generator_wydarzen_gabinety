@@ -231,6 +231,23 @@ export interface ActivityLog {
   created_at: string;
 }
 
+// Customer profile (notes and tags are visible to the salon only)
+export interface CustomerNote {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  customer_id: string; // FK → customers
+  body: string;
+  created_at: string;
+}
+
+export interface CustomerTag {
+  id: string; // UUID
+  tenant_id: string; // FK → tenants
+  customer_id: string; // FK → customers
+  name: string;
+  created_at: string;
+}
+
 // -----------------------------------------------------------------------------
 // Extended Types (with relations)
 // -----------------------------------------------------------------------------

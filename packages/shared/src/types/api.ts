@@ -235,3 +235,38 @@ export interface CalendarLinksResponse {
   google: string;
   apple: string; // .ics file URL
 }
+
+// -----------------------------------------------------------------------------
+// Customer profile (salon panel only)
+// -----------------------------------------------------------------------------
+
+/** Visit counters derived from booking statuses */
+export interface CustomerVisitStats {
+  /** COMPLETED: visit took place */
+  completed: number;
+  /** NO_SHOW: customer did not come */
+  no_shows: number;
+  /** CANCELLED */
+  cancelled: number;
+  /** CONFIRMED: still ahead (or not yet marked completed by the cron) */
+  upcoming: number;
+}
+
+export interface CustomerListItem {
+  id: string;
+  first_name: string;
+  phone: string | null;
+  created_at: string;
+  tags: string[];
+  stats: CustomerVisitStats;
+  /** ISO start of the latest visit that was held (completed/no-show/confirmed), or null */
+  last_visit_at: string | null;
+}
+
+export interface CreateCustomerNoteRequest {
+  body: string;
+}
+
+export interface AddCustomerTagRequest {
+  name: string;
+}

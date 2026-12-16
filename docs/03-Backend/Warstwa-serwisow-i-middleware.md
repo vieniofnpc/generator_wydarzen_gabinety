@@ -97,6 +97,12 @@ Opcjonalna płatność Paymove za rezerwację; pełny opis przepływu, statusów
 
 - `getCustomerByPsid` / `upsertCustomer` — tworzy klientkę przy pierwszym kontakcie lub aktualizuje `first_name`, jeśli się zmieniło. Loguje `CUSTOMER_CREATED` przy nowym rekordzie.
 - `deleteCustomer` — realizacja RODO (patrz [[Bezpieczenstwo-danych-RLS]]): anuluje rezerwacje, zwalnia sloty, usuwa `customer_state`, anonimizuje `activity_log`, usuwa rekord.
+- **Profil klientki** (migracja 018, trasy `customers.routes.ts`, prefiks `/customers`, opis w [[API-endpointy]]):
+  - `getCustomerList(tenantId, search?)` — klientki z tagami, licznikami i datą ostatniej wizyty; trzy zapytania (klientki, tagi, rezerwacje salonu), filtr `search` i zliczanie w pamięci.
+  - `getCustomerProfile(tenantId, customerId)` — `null` dla klientki spoza salonu; historia wizyt z `getBookings({ customerId })`.
+  - `countVisitStats(statuses)` — jedyne miejsce liczenia: `COMPLETED` → odbyte, `NO_SHOW` → nieobecności, `CANCELLED` → odwołane, `CONFIRMED` → nadchodzące. „Odbyta” wynika z crona `markCompletedBookings`, nieobecność to ręczna korekta (patrz `booking.service.ts`).
+  - `addCustomerNote` / `deleteCustomerNote`, `addCustomerTag` / `removeCustomerTag`, `getTagSuggestions` — każda funkcja sprawdza `tenant_id`; błędy domenowe (`Customer not found`, `Note not found`, `Tag not found`, `Too many tags`) trasa mapuje na kody HTTP.
+  - `addCustomerTag` normalizuje nazwę (`normalizeTagName`), porównuje bez względu na wielkość liter i przy duplikacie zwraca istniejący tag.
 
 ## `activity.service.ts`
 

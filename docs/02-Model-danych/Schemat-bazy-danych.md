@@ -12,7 +12,8 @@ Zobacz też: [[Bezpieczenstwo-danych-RLS]], [[Warstwa-serwisow-i-middleware]]
 
 ```
 tenants (salony) ──┬──< users (właścicielki, 1:1 w MVP)
-                    ├──< customers (klientki)
+                    ├──< customers (klientki) ──┬──< customer_notes (notatki salonu)
+                    │                            └──< customer_tags (tagi salonu)
                     ├──< staff (pracownicy) ──< staff_services >── services
                     ├──< services (zabiegi) ──< slots (terminy) ──< bookings (rezerwacje) >── customers
                     │                              ▲
@@ -84,6 +85,32 @@ Struktura `settings` (typ `TenantSettings`):
 | `phone`, `email` | nullable | Uzupełniane opcjonalnie |
 | `last_message_at` | TIMESTAMPTZ NOT NULL, default `now()` | Ostatnia wiadomość klientki do strony (migracja 009), odnawiana przy każdym zdarzeniu od niej (`touchCustomerWindow`). Messenger pozwala pisać pierwszym tylko do 24 h od niej, więc od tego zależą wiadomości proaktywne i lista oczekujących |
 | `created_at` | TIMESTAMPTZ | |
+
+### `customer_notes` (notatki o klientce, migracja 018)
+
+Lekki profil klientki: dane widoczne wyłącznie dla salonu, klientka i bot ich nie widzą. Obsługa: `customer.service.ts` ([[Warstwa-serwisow-i-middleware]]).
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants, `ON DELETE CASCADE` | |
+| `customer_id` | UUID FK → customers, `ON DELETE CASCADE` | |
+| `body` | TEXT NOT NULL, CHECK 1–2000 znaków po `btrim` | Treść wpisu; bez autora, bo panel ma jedno konto salonu |
+| `created_at` | TIMESTAMPTZ | Data wpisu, wyświetlana na liście (najnowsze pierwsze) |
+
+### `customer_tags` (tagi klientki, migracja 018)
+
+| Kolumna | Typ | Opis |
+|---|---|---|
+| `id` | UUID PK | |
+| `tenant_id` | UUID FK → tenants, `ON DELETE CASCADE` | |
+| `customer_id` | UUID FK → customers, `ON DELETE CASCADE` | |
+| `name` | VARCHAR(30) NOT NULL, CHECK niepusta po `btrim` | Własna etykieta salonu (np. „VIP”, „alergia”) |
+| `created_at` | TIMESTAMPTZ | |
+
+Unikalny indeks `idx_customer_tags_unique_name` na `(customer_id, lower(name))`: „VIP” i „vip” to ten sam tag u jednej klientki. Limit 10 tagów na klientkę pilnuje serwis (`MAX_TAGS_PER_CUSTOMER`), nie baza. Podpowiedzi tagów to `DISTINCT` po `lower(name)` w obrębie salonu (indeks `idx_customer_tags_tenant_name`).
+
+Liczniki wizyt (odbyte, nieobecności, odwołane, nadchodzące) nie mają własnych kolumn: wynikają z `bookings.status` (`COMPLETED`, `NO_SHOW`, `CANCELLED`, `CONFIRMED`).
 
 ### `services` (zabiegi)
 
@@ -241,6 +268,8 @@ Per-tenant, powiązane z `template_id` i `service_id`, przechowuje wyrenderowan�
 Kluczowe indeksy obejmują: `tenants.fb_page_id` (unique, partial), `slots(tenant_id, status)`, `slots.lock_expires_at` (partial `WHERE status = 'LOCKED'`), `bookings(tenant_id, status)`, `customers(tenant_id, psid)`, `activity_log(created_at)`. Pełna lista w `supabase/migrations/001_initial_schema.sql`.
 
 Dodane w migracji 005: `staff(tenant_id)`, `staff(tenant_id, active)`, `staff.deleted_at` (partial), `staff_services(service_id)`, `slots.staff_id`, `slots(tenant_id, service_id, staff_id, status)`.
+
+Dodane w migracji 018: `customer_notes(tenant_id, customer_id, created_at DESC)`, `customer_tags(customer_id, lower(name))` (unikalny), `customer_tags(tenant_id, lower(name))`.
 
 Dodane w migracji 007: `schedule_templates(tenant_id)`, `schedule_templates(tenant_id, active)`, `schedule_templates.deleted_at` (partial), `schedule_templates(service_id, staff_id, day_of_week)`, `schedule_exceptions(tenant_id)`, `schedule_exceptions(tenant_id, staff_id, date_from, date_to)`.
 

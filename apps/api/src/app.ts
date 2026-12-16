@@ -24,6 +24,7 @@ import { webhookRoutes } from './routes/webhook.routes.js';
 import { cronRoutes } from './routes/cron.routes.js';
 import { postsRoutes } from './routes/posts.routes.js';
 import { waitlistRoutes } from './routes/waitlist.routes.js';
+import { customersRoutes } from './routes/customers.routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
@@ -107,6 +108,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(dashboardRoutes, { prefix: '/dashboard' });
       await api.register(postsRoutes, { prefix: '/posts' });
       await api.register(waitlistRoutes, { prefix: '/waitlist' });
+      await api.register(customersRoutes, { prefix: '/customers' });
     },
     { prefix: '/api/v1' }
   );

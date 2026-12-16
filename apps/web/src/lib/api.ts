@@ -252,6 +252,30 @@ export const apiClient = {
   revertBookingNoShow: (id: string) =>
     api<{ booking: any }>(`/bookings/${id}/no-show`, { method: 'DELETE' }),
 
+  // Customer profile (notes, tags, visit history; salon panel only)
+  getCustomers: (search?: string) =>
+    api<{ customers: any[] }>(`/customers${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+
+  getCustomerTagSuggestions: () => api<{ tags: string[] }>('/customers/tags'),
+
+  getCustomerProfile: (id: string) =>
+    api<{ customer: any; notes: any[]; tags: any[]; stats: any; bookings: any[] }>(`/customers/${id}`),
+
+  addCustomerNote: (id: string, body: string) =>
+    api<{ note: any }>(`/customers/${id}/notes`, { method: 'POST', body: { body } }),
+
+  deleteCustomerNote: (id: string, noteId: string) =>
+    api<{ deleted: boolean }>(`/customers/${id}/notes/${noteId}`, { method: 'DELETE' }),
+
+  addCustomerTag: (id: string, name: string) =>
+    api<{ tag: any }>(`/customers/${id}/tags`, { method: 'POST', body: { name } }),
+
+  removeCustomerTag: (id: string, tagId: string) =>
+    api<{ deleted: boolean }>(`/customers/${id}/tags/${tagId}`, { method: 'DELETE' }),
+
+  deleteCustomer: (id: string) =>
+    api<{ deleted: boolean }>(`/customers/${id}`, { method: 'DELETE' }),
+
   // Dashboard
   getDashboard: () =>
     api<{ stats: any; today_bookings: any[]; services_count: number }>('/dashboard'),
