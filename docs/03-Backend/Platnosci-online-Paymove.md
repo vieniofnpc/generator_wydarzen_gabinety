@@ -66,5 +66,5 @@ Testowy BLIK w sandboxie: dowolny kod 6-cyfrowy zaczynający się od `777` (np. 
 
 - **Brak zwrotów:** odwołanie opłaconej wizyty nie zwraca pieniędzy automatycznie; zwroty robi salon ręcznie w panelu Paymove.
 - Kwota z webhooka nie jest porównywana z `payment_amount_grosze` (nie ma pewności, czy `amountMinor` to kwota brutto).
-- Adres sprawdzania statusu (`getPaymentStatus`) bierze ścieżkę z `payment-status.md` (host bramki). Druga strona dokumentacji Paymove (`skill.md`) podaje inny host (`pay-api`); nie rozstrzygnięto, który jest właściwy, a ścieżka awaryjna crona (404 → `FAILED`) maskuje ewentualną pomyłkę.
+- Adres sprawdzania statusu (`getPaymentStatus`) używa hosta bramki (`/api/pay/payment/product/{productId}/subproduct/{hash}/status`, ścieżka z `payment-status.md`). Dokumentacja Paymove podaje też drugi host (`pay-api…/api/payment/product/…`); sprawdzone w sandboxie 2026-12-16: oba zwracają identyczne odpowiedzi (`COMPLETED` dla opłaconej płatności, `404 „Payments for externalId … not found”` dla porzuconej, czyli takiej, której klientka nie zaczęła płacić), więc wybór hosta nie ma znaczenia. Na produkcji adres nie był jeszcze sprawdzany.
 - Środowisko produkcyjne Paymove nie jest jeszcze skonfigurowane; działa tylko sandbox.
