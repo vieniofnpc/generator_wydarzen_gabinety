@@ -30,7 +30,7 @@ CANCELLED      → SELECT_SERVICE, WELCOME
 
 Nieprawidłowe przejście nie rzuca błędu — `transitionState` loguje ostrzeżenie i **zwraca bieżący stan bez zmian** (razem z nim nie zapisują się też `selected_service_id` / `selected_staff_id`). Dlatego każdy stan, w którym klientka może kliknąć „Zarezerwuj wizytę” (`BOOK_START`), musi dopuszczać przejście do `SELECT_SERVICE` — inaczej wybór zabiegu się nie zapisze, a kolejne kroki kończą się komunikatem „Użyj przycisków poniżej” (poprawione po błędzie z `MANAGE_MENU`).
 
-> **Uwaga:** w aktualnej implementacji `bot-handler.service.ts::handleSlotSelection` po zablokowaniu slotu **od razu** wywołuje `handleConfirmBookingInternal` (auto-potwierdzenie), pomijając osobny krok interakcji w stanie `CONFIRMATION`. Stan `CONFIRMATION` jest zdefiniowany w typach/tabeli przejść, ale bieżący uproszczony flow "wybór terminu = rezerwacja" nie wykorzystuje go jako oddzielnego kroku wymagającego dodatkowego kliknięcia.
+> **Uwaga:** w aktualnej implementacji `bot-handler.service.ts::handleSlotSelection` po zablokowaniu slotu **od razu** wywołuje `handleConfirmBookingInternal` (auto-potwierdzenie; wyjątek: salon z płatnościami online, patrz krok 5), pomijając osobny krok interakcji w stanie `CONFIRMATION`. Stan `CONFIRMATION` jest zdefiniowany w typach/tabeli przejść, ale bieżący uproszczony flow "wybór terminu = rezerwacja" nie wykorzystuje go jako oddzielnego kroku wymagającego dodatkowego kliknięcia.
 
 ## Przebieg rozmowy krok po kroku
 
@@ -78,15 +78,16 @@ Rezerwacja terminu to dwa kroki na przyciskach, bez nowego stanu w bazie:
 `handleSlotSelection`:
 0. Jeśli w stanie jest `reschedule_booking_id` → to zmiana terminu, patrz krok 7a (zamiast poniższego).
 1. `lockSlot` — atomowa próba zablokowania (tylko jeśli `status = 'FREE'`). Porażka → `sendSlotTaken` (ktoś inny zdążył wcześniej).
-2. Sukces → **od razu** wywołuje wewnętrzne potwierdzenie rezerwacji (patrz uwaga wyżej).
+2. Sukces → jeśli salon oferuje płatność online (`isPaymentOffered`, patrz [[Platnosci-online-Paymove]]), bot wysyła wybór „💳 Zapłać teraz” (`PAY_NOW_<slotId>`) / „🏠 Na miejscu” (`PAY_ONSITE_<slotId>`) i czeka, a slot pozostaje zablokowany (`handlePaymentChoice` wywołuje potem to samo wewnętrzne potwierdzenie). W pozostałych przypadkach **od razu** wywołuje wewnętrzne potwierdzenie rezerwacji (patrz uwaga wyżej).
 
 ### 6. Potwierdzenie rezerwacji (wewnętrzne, `handleConfirmBookingInternal`)
 
 1. Pobiera/waliduje klientkę.
 2. `createBooking` — atomowo potwierdza slot (`LOCKED→CONFIRMED`) i tworzy rekord `booking`. Błąd → `sendSlotTaken`.
-3. Wysyła potwierdzenie: tekst z danymi salonu/zabiegu/pracownicy („👩 Wykonuje: …”, `staffLine`, pomijane gdy slot nie ma pracownicy)/terminu/adresu oraz — jeśli zabieg ma `services.prep_notes` — blokiem „📝 Przed wizytą:” z tą notatką (`prepNotesBlock`) + karta (generic template) z przyciskiem **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`) i **"🔄 Zmień termin"** (`RESCHEDULE_<id>`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`).
-4. Pod potwierdzeniem bot pyta o kolejny zabieg: „💅 Kolejny zabieg” (`BOOK_START`) lub „👌 To wszystko” (`BOOK_DONE` → pożegnanie z przyciskami „Moje wizyty” i „Menu”). Limit `MAX_ACTIVE_BOOKINGS` nadal obowiązuje.
+3. Wysyła potwierdzenie jako **jedną wiadomość** (szablon przycisków Messengera): tekst z danymi salonu/zabiegu/pracownicy („👩 Wykonuje: …”, `staffLine`, pomijane gdy slot nie ma pracownicy)/terminu/adresu oraz — jeśli zabieg ma `services.prep_notes` — blokiem „📝 Przed wizytą:” z tą notatką (`prepNotesBlock`), a pod tekstem trzy przyciski: **"📆 Dodaj do kalendarza"** (link Google Calendar wygenerowany przez `generateGoogleCalendarUrl`), **"🔄 Zmień termin"** (`RESCHEDULE_<id>`) i **"❌ Odwołaj"** (payload `CANCEL_BOOKING_<id>`). Tekst takiej wiadomości ma limit 640 znaków; gdy `prep_notes` się nie mieszczą (mogą mieć do 1000), idą w całości w jednej dodatkowej wiadomości.
+4. Bot **nie pyta** już o kolejny zabieg (usunięte 2026-12-16, żeby nie przeładowywać klientki); kolejną rezerwację klientka zaczyna z menu. Payload `BOOK_DONE` jest nadal obsługiwany dla starszych wiadomości w czatach (pożegnanie z przyciskami „Moje wizyty” i „Menu”). Limit `MAX_ACTIVE_BOOKINGS` nadal obowiązuje.
 5. `clearState` → stan `WELCOME` (wewnętrznie), potem jawne przejście → `BOOKED`.
+6. Tylko po wyborze „Zapłać teraz”: `startBookingPayment` i druga wiadomość z przyciskiem „💳 Zapłać online” (albo „zapłacisz na miejscu”, gdy Paymove zawiedzie). Ten krok ma własny `try/catch`, więc błąd płatności nie wygląda dla klientki jak „termin zajęty”. Dalsze losy płatności: [[Platnosci-online-Paymove]].
 
 Istnieje też publiczny payload `CONFIRM_BOOKING` (`handleConfirmBooking`) używający `selected_slot_id` z zapisanego stanu — zapasowa ścieżka na wypadek osobnego ekranu potwierdzenia.
 

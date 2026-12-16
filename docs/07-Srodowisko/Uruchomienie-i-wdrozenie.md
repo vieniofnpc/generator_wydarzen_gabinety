@@ -72,7 +72,7 @@ Zdarzenia są przetwarzane **przed** odpowiedzią `EVENT_RECEIVED` (funkcja moż
 
 ### CRON — Supabase pg_cron (plan Vercel Hobby)
 
-Vercel Hobby dopuszcza crony tylko raz dziennie, dlatego `/cron/run` jest wywoływany co 5 minut z **Supabase `pg_cron` + `pg_net`** (POST z nagłówkiem `Authorization: Bearer <CRON_SECRET>`). Endpoint uruchamia `runScheduledTasks()` (czyszczenie blokad, przypomnienia 24h/2h, generowanie slotów z szablonów, czyszczenie idempotencji). W produkcji `CRON_SECRET` jest wymagany — brak lub zły sekret = `401`. Patrz [[Zmienne-srodowiskowe]] i [[Warstwa-serwisow-i-middleware]].
+Vercel Hobby dopuszcza crony tylko raz dziennie, dlatego `/cron/run` jest wywoływany co 5 minut z **Supabase `pg_cron` + `pg_net`** (POST z nagłówkiem `Authorization: Bearer <CRON_SECRET>`). Endpoint uruchamia `runScheduledTasks()` (czyszczenie blokad, przypomnienia 24h/2h, rozstrzyganie nieopłaconych płatności online, generowanie slotów z szablonów, czyszczenie idempotencji). W produkcji `CRON_SECRET` jest wymagany — brak lub zły sekret = `401`. Patrz [[Zmienne-srodowiskowe]] i [[Warstwa-serwisow-i-middleware]].
 
 ### TO DO
 

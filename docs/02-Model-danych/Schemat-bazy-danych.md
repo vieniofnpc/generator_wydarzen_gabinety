@@ -53,11 +53,14 @@ Struktura `settings` (typ `TenantSettings`):
   "notifications": { "confirmation": true, "reminder24h": true, "reminder2h": false, "postVisit": false },
   "copy": { "welcomeMessage": "...", "confirmationMessage": "...", "reminderMessage": "...", "cancellationMessage": "..." },
   "display": { "showPrices": true, "maxActiveBookings": 3, "bookingHorizonDays": 30 },
-  "scheduling": { "generationHorizonWeeks": 8 }
+  "scheduling": { "generationHorizonWeeks": 8 },
+  "payments": { "enabled": false, "iban": "PL…", "holderName": "…" }   // opcjonalna sekcja
 }
 ```
 
 `scheduling.generationHorizonWeeks` — dodane w migracji 007 (backfill istniejących wierszy na `8`); jak daleko w przód CRON auto-generuje sloty z `schedule_templates` (patrz niżej). Edytowalne w panelu (`/settings`, `PATCH /tenant/scheduling`).
+
+`payments` — opcjonalna płatność online przed wizytą (Paymove). Sekcja jest opcjonalna i nie ma backfillu: jej brak oznacza „wyłączone”. `iban` (`PL` + 26 cyfr, bez spacji) to konto salonu, na które trafiają jego wpłaty. Edytowalne w panelu (`/settings`, `PATCH /tenant/payments`). Patrz [[Platnosci-online-Paymove]].
 
 ### `users` (właścicielki)
 
@@ -143,6 +146,10 @@ Określa, które zabiegi dana pracownica może wykonywać — jedno źródło pr
 | `slot_id` | UUID FK → slots | |
 | `status` | ENUM `CONFIRMED`/`COMPLETED`/`NO_SHOW`/`CANCELLED` | `CONFIRMED` → `COMPLETED` automatycznie (cron, po `slots.end_time`); `NO_SHOW` (klientka się nie stawiła) oznacza ręcznie salon, można cofnąć do `COMPLETED`; `CANCELLED` jest końcowy. `COMPLETED` i `NO_SHOW` nie da się odwołać. Wartości dodane w migracji 013, backfill w 014 |
 | `created_at`, `cancelled_at` | TIMESTAMPTZ | |
+| `payment_status` | VARCHAR(10), `NOT NULL`, default `NONE`, CHECK (`NONE`/`PENDING`/`PAID`/`FAILED`) | Status płatności online (migracja 017), niezależny od `status`. `NONE` = bez płatności online. `PAID` jest ostateczny. Patrz [[Platnosci-online-Paymove]] |
+| `payment_amount_grosze` | INTEGER, CHECK `> 0`, nullable | Kwota płatności w groszach (cała cena usługi) |
+| `payment_hash` | VARCHAR(64), nullable | 10-znakowy hash płatności nadany przez Paymove (z `redirectUrl`), do odpytywania o status; `externalId` płatności to `bookings.id` |
+| `payment_started_at`, `payment_paid_at` | TIMESTAMPTZ, nullable | Rozpoczęcie i opłacenie płatności; częściowy indeks `idx_bookings_payment_pending` na `payment_started_at` dla `payment_status = 'PENDING'` (cron) |
 
 ### `customer_state` (stan rozmowy bota)
 

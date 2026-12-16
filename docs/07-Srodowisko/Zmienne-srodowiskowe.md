@@ -22,8 +22,14 @@ Zobacz też: [[Uruchomienie-i-wdrozenie]], [[Bezpieczenstwo-danych-RLS]]
 | `FB_VERIFY_TOKEN` | tak | Token weryfikacji webhooka (ustawiany też w panelu Meta for Developers) |
 | `ENCRYPTION_KEY` | tak, dokładnie 32 znaki | Klucz AES-256-GCM do szyfrowania tokenów FB w bazie |
 | `CRON_SECRET` | tak w produkcji (min. 16 znaków; walidowany w schemacie Zod) | Chroni `/cron/run` przed nieautoryzowanym wywołaniem |
+| `PAYMOVE_API_KEY` | nie (płatności online działają tylko z całym zestawem `PAYMOVE_*`) | Klucz API Paymove (nagłówek `X-API-KEY`): `sk_test_…` w sandboxie, `sk_live_…` na produkcji. Tylko po stronie serwera |
+| `PAYMOVE_PRODUCT_ID` | j.w. | UUID produktu Paymove (`CHECKOUT`) z tego samego środowiska co klucz |
+| `PAYMOVE_WEBHOOK_SECRET` | j.w. | Sekret podpisu webhooka (`whsec_…`, razem z prefiksem), zwracany przy rejestracji webhooka |
+| `PAYMOVE_ENV` | nie (domyślnie `sandbox`) | `sandbox` / `production` — wybiera adres bramki Paymove |
 
 Brak dowolnej z wymaganych zmiennych powoduje wypisanie błędów walidacji i **zatrzymanie procesu** (`process.exit(1)`) przy starcie.
+
+Zmienne `PAYMOVE_*` są opcjonalne: bez kompletu (`PAYMOVE_API_KEY`, `PAYMOVE_PRODUCT_ID`, `PAYMOVE_WEBHOOK_SECRET`) płatności online są wyłączone, a bot działa jak dotąd. Na Vercelu ustawia się je w projekcie `slotbot-api` (nie w `slotbot-web`) i działają dopiero od kolejnego deployu. Sandbox i produkcja Paymove mają osobne klucze, produkty i webhooki. Procedura konfiguracji: [[Platnosci-online-Paymove]].
 
 ## Frontend — `apps/web/.env`
 
