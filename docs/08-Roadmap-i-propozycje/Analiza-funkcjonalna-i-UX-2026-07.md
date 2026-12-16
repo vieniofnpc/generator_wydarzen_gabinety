@@ -170,3 +170,16 @@ Do rozstrzygniecia przy planowaniu wdrozenia:
   bota) przed implementacja.
 - ~~Wybor dostawcy platnosci~~ — rozstrzygniete 2026-12-16: Paymove, platnosc przed wizyta
   opcjonalna (patrz pozycja 1 w Tier 1).
+
+---
+
+## TODO (odlozone, bez przypominania)
+
+- **Prosba o opinie po wizycie** — porzucona na teraz (2026-12-16); po `COMPLETED`, okno 24 h
+  lub Utility.
+- **Platnosci Paymove na produkcji** — dzis dziala tylko sandbox. Przejscie wymaga nowego
+  klucza `sk_live_`, produktu i webhooka w srodowisku produkcyjnym (osobny sekret), potem
+  `PAYMOVE_ENV=production` w Vercel (projekt `slotbot-api`). Opis: [[Platnosci-online-Paymove]].
+- **Panel Meta (na koniec developmentu):** zweryfikowac e-mail kontaktowy aplikacji, dodac
+  App Domains `slotbot.pl`, zrotowac `FB_VERIFY_TOKEN` (byl w czacie) i zaktualizowac w
+  Vercel i Meta.

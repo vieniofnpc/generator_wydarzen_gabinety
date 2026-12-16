@@ -76,6 +76,7 @@ App Router structure in `apps/web/src/app/`:
 - API responses: `{ success: true, data: ... }` or `{ success: false, error: ... }`
 - Zod schemas validate all API inputs
 - Shared types imported from `@slotbot/shared`
+- Messenger bot: keep customer messages minimal (one message per step, no extra follow-up questions); the owner dislikes message overload
 
 ## Environment Variables
 
