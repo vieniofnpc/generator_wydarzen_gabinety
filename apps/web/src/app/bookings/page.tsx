@@ -38,7 +38,7 @@ import {
 } from '@tabler/icons-react';
 import { apiClient } from '@/lib/api';
 import dayjs from 'dayjs';
-import { CustomerDrawer } from '@/components/customers/CustomerDrawer';
+import { CustomerModal } from '@/components/customers/CustomerModal';
 import 'dayjs/locale/pl';
 
 dayjs.locale('pl');
@@ -362,7 +362,7 @@ export default function BookingsPage() {
         </Stack>
       </Modal>
 
-      <CustomerDrawer customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
+      <CustomerModal customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
     </Container>
   );
 }

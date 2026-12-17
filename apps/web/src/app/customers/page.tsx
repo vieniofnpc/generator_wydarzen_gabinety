@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { IconAlertCircle, IconSearch } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { apiClient } from '@/lib/api';
-import { CustomerDrawer } from '@/components/customers/CustomerDrawer';
+import { CustomerModal } from '@/components/customers/CustomerModal';
 
 export default function CustomersPage() {
   const [search, setSearch] = useState('');
@@ -105,7 +105,7 @@ export default function CustomersPage() {
         ))}
       </Stack>
 
-      <CustomerDrawer customerId={selectedId} onClose={() => setSelectedId(null)} />
+      <CustomerModal customerId={selectedId} onClose={() => setSelectedId(null)} />
     </Container>
   );
 }
