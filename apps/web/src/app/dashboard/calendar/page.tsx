@@ -23,7 +23,7 @@ import {
   Anchor,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { CustomerDrawer } from '@/components/customers/CustomerDrawer';
+import { CustomerModal } from '@/components/customers/CustomerModal';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -513,7 +513,7 @@ export default function CalendarPage() {
         )}
       </Modal>
 
-      <CustomerDrawer customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
+      <CustomerModal customerId={profileCustomerId} onClose={() => setProfileCustomerId(null)} />
     </Container>
   );
 }
