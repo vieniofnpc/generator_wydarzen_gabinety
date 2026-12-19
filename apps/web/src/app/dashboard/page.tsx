@@ -19,6 +19,8 @@ import {
   ThemeIcon,
   Paper,
 } from '@mantine/core';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   IconCalendar,
@@ -106,7 +108,20 @@ function BookingCard({
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const { tenant } = useAppStore();
+
+  // Nowy salon (wizard nieukonczony i niepominiety, brak zabiegow) trafia do wizarda
+  const { data: tenantData } = useQuery({ queryKey: ['tenant'], queryFn: apiClient.getTenant });
+  const { data: servicesData } = useQuery({
+    queryKey: ['services', 'active'],
+    queryFn: () => apiClient.getServices('active'),
+  });
+  const needsOnboarding =
+    !!tenantData && !!servicesData && !tenantData.tenant.settings?.onboarding && servicesData.services.length === 0;
+  useEffect(() => {
+    if (needsOnboarding) router.replace('/onboarding');
+  }, [needsOnboarding, router]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard'],

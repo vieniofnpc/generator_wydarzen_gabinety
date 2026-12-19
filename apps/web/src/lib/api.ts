@@ -88,6 +88,9 @@ export const apiClient = {
   updateScheduling: (data: { generationHorizonWeeks?: number }) =>
     api<{ scheduling: any }>('/tenant/scheduling', { method: 'PATCH', body: data }),
 
+  updateOnboarding: (status: 'completed' | 'skipped') =>
+    api<{ onboarding: any }>('/tenant/onboarding', { method: 'PATCH', body: { status } }),
+
   updatePayments: (data: { enabled: boolean; iban: string; holderName: string }) =>
     api<{ payments: any }>('/tenant/payments', { method: 'PATCH', body: data }),
 

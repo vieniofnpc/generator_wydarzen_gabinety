@@ -243,3 +243,31 @@ export async function updatePaymentSettings(
     throw new Error(`Failed to update payment settings: ${error.message}`);
   }
 }
+
+/**
+ * Marks the onboarding wizard as completed or skipped (stored in tenants.settings,
+ * so no migration is needed). Existing onboarding data is kept, the other timestamp
+ * is cleared so the latest decision wins.
+ */
+export async function updateOnboardingStatus(
+  tenantId: string,
+  status: 'completed' | 'skipped'
+): Promise<void> {
+  const tenant = await getTenant(tenantId);
+  if (!tenant) throw new Error('Tenant not found');
+
+  const now = new Date().toISOString();
+  const updatedSettings: TenantSettings = {
+    ...tenant.settings,
+    onboarding: status === 'completed' ? { completedAt: now } : { skippedAt: now },
+  };
+
+  const { error } = await supabaseAdmin
+    .from('tenants')
+    .update({ settings: updatedSettings })
+    .eq('id', tenantId);
+
+  if (error) {
+    throw new Error(`Failed to update onboarding status: ${error.message}`);
+  }
+}

@@ -14,6 +14,7 @@ import {
   updateNotificationSettings,
   updateSchedulingSettings,
   updatePaymentSettings,
+  updateOnboardingStatus,
 } from '../services/tenant.service.js';
 import { isPaymoveConfigured, isValidPolishIban } from '../lib/paymove.js';
 import {
@@ -90,6 +91,10 @@ const updatePaymentsSchema = z
       });
     }
   });
+
+const updateOnboardingSchema = z.object({
+  status: z.enum(['completed', 'skipped']),
+});
 
 const facebookConnectSchema = z.object({
   access_token: z.string().min(1),
@@ -226,6 +231,35 @@ export const tenantRoutes: FastifyPluginAsync = async (fastify) => {
       return {
         success: true,
         data: { scheduling: tenant?.settings.scheduling },
+      };
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid input',
+            details: error.errors,
+          },
+        });
+      }
+      throw error;
+    }
+  });
+
+  // Mark the onboarding wizard as completed or skipped
+  fastify.patch('/onboarding', async (request, reply) => {
+    try {
+      const tenantId = getTenantId(request);
+      const body = updateOnboardingSchema.parse(request.body);
+
+      await updateOnboardingStatus(tenantId, body.status);
+
+      const tenant = await getTenant(tenantId);
+
+      return {
+        success: true,
+        data: { onboarding: tenant?.settings.onboarding },
       };
     } catch (error) {
       if (error instanceof z.ZodError) {
