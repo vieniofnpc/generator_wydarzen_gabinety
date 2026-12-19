@@ -76,6 +76,11 @@ export interface TenantSettings {
     iban: string; // PL + 26 cyfr, bez spacji
     holderName: string;
   };
+  // Wizard onboardingowy. Brak sekcji = salon jeszcze nie ukonczyl ani nie pominal wizarda.
+  onboarding?: {
+    completedAt?: string; // ISO
+    skippedAt?: string; // ISO
+  };
 }
 
 // -----------------------------------------------------------------------------
